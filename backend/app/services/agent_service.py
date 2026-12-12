@@ -1,0 +1,102 @@
+from fastapi import HTTPException, status
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.models.agent import Agent
+from app.models.skill import Skill
+from app.models.user import User
+from app.repositories.agent_repository import AgentRepository
+from app.repositories.provider_repository import ProviderRepository
+from app.repositories.skill_repository import SkillRepository
+from app.schemas.agent import AgentCreate, AgentUpdate
+
+
+def build_system_prompt(agent: Agent) -> str:
+    """拼接 Agent 系统提示词与已启用技能内容，供对话与任务注入。"""
+    parts: list[str] = []
+    if agent.system_prompt.strip():
+        parts.append(agent.system_prompt.strip())
+    for skill in agent.skills:
+        if skill.enabled and skill.content.strip():
+            parts.append(f"[技能：{skill.name}]\n{skill.content.strip()}")
+    return "\n\n".join(parts)
+
+
+class AgentService:
+    """Agent 配置的增删改查，按当前用户隔离。"""
+
+    def __init__(self, db: AsyncSession) -> None:
+        self.agents = AgentRepository(db)
+        self.providers = ProviderRepository(db)
+        self.skills = SkillRepository(db)
+
+    async def list_agents(self, user: User) -> list[Agent]:
+        return await self.agents.list_by_user(user.id)
+
+    async def get_or_404(self, user: User, agent_id: int) -> Agent:
+        agent = await self.agents.get(agent_id)
+        if agent is None or agent.user_id != user.id:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "Agent 不存在")
+        return agent
+
+    async def _ensure_name_available(
+        self, user: User, name: str, exclude_id: int | None = None
+    ) -> None:
+        exists = await self.agents.get_by_name(user.id, name)
+        if exists is not None and exists.id != exclude_id:
+            raise HTTPException(status.HTTP_409_CONFLICT, "已存在同名 Agent")
+
+    async def _ensure_model(self, model_id: int | None) -> None:
+        if model_id is None:
+            return
+        model = await self.providers.get_model(model_id)
+        if model is None or not model.enabled:
+            raise HTTPException(status.HTTP_400_BAD_REQUEST, "所选模型不存在或已停用")
+
+    async def _resolve_skills(self, user: User, skill_ids: list[int]) -> list[Skill]:
+        unique = list(dict.fromkeys(skill_ids))
+        skills = await self.skills.get_many(user.id, unique)
+        found = {skill.id for skill in skills}
+        missing = [skill_id for skill_id in unique if skill_id not in found]
+        if missing:
+            raise HTTPException(
+                status.HTTP_400_BAD_REQUEST,
+                f"技能不存在：{', '.join(str(skill_id) for skill_id in missing)}",
+            )
+        return skills
+
+    async def create_agent(self, user: User, payload: AgentCreate) -> Agent:
+        await self._ensure_name_available(user, payload.name)
+        await self._ensure_model(payload.model_id)
+        skills = await self._resolve_skills(user, payload.skill_ids)
+        agent = Agent(
+            user_id=user.id,
+            name=payload.name,
+            description=payload.description,
+            system_prompt=payload.system_prompt,
+            model_id=payload.model_id,
+            enabled=payload.enabled,
+        )
+        agent.skills = skills
+        return await self.agents.create(agent)
+
+    async def update_agent(
+        self, user: User, agent_id: int, payload: AgentUpdate
+    ) -> Agent:
+        agent = await self.get_or_404(user, agent_id)
+        data = payload.model_dump(exclude_unset=True)
+
+        if "name" in data and data["name"] != agent.name:
+            await self._ensure_name_available(user, data["name"], exclude_id=agent.id)
+        if "model_id" in data:
+            await self._ensure_model(data["model_id"])
+        if "skill_ids" in data:
+            skill_ids = data.pop("skill_ids") or []
+            agent.skills = await self._resolve_skills(user, skill_ids)
+
+        for field, value in data.items():
+            setattr(agent, field, value)
+        return await self.agents.save(agent)
+
+    async def delete_agent(self, user: User, agent_id: int) -> None:
+        agent = await self.get_or_404(user, agent_id)
+        await self.agents.delete(agent)

@@ -1,0 +1,57 @@
+from fastapi import HTTPException, status
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.models.skill import Skill
+from app.models.user import User
+from app.repositories.skill_repository import SkillRepository
+from app.schemas.skill import SkillCreate, SkillUpdate
+
+
+class SkillService:
+    """技能条目的增删改查，按当前用户隔离。"""
+
+    def __init__(self, db: AsyncSession) -> None:
+        self.skills = SkillRepository(db)
+
+    async def list_skills(self, user: User) -> list[Skill]:
+        return await self.skills.list_by_user(user.id)
+
+    async def get_or_404(self, user: User, skill_id: int) -> Skill:
+        skill = await self.skills.get(skill_id)
+        if skill is None or skill.user_id != user.id:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "技能不存在")
+        return skill
+
+    async def _ensure_name_available(
+        self, user: User, name: str, exclude_id: int | None = None
+    ) -> None:
+        exists = await self.skills.get_by_name(user.id, name)
+        if exists is not None and exists.id != exclude_id:
+            raise HTTPException(status.HTTP_409_CONFLICT, "已存在同名技能")
+
+    async def create_skill(self, user: User, payload: SkillCreate) -> Skill:
+        await self._ensure_name_available(user, payload.name)
+        return await self.skills.create(
+            Skill(
+                user_id=user.id,
+                name=payload.name,
+                description=payload.description,
+                content=payload.content,
+                enabled=payload.enabled,
+            )
+        )
+
+    async def update_skill(
+        self, user: User, skill_id: int, payload: SkillUpdate
+    ) -> Skill:
+        skill = await self.get_or_404(user, skill_id)
+        data = payload.model_dump(exclude_unset=True)
+        if "name" in data and data["name"] != skill.name:
+            await self._ensure_name_available(user, data["name"], exclude_id=skill.id)
+        for field, value in data.items():
+            setattr(skill, field, value)
+        return await self.skills.save(skill)
+
+    async def delete_skill(self, user: User, skill_id: int) -> None:
+        skill = await self.get_or_404(user, skill_id)
+        await self.skills.delete(skill)

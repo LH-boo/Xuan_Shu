@@ -1,0 +1,103 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --bg-primary: #0b1012;
+  --bg-secondary: #11191b;
+  --bg-elevated: #172123;
+  --border-subtle: #263436;
+  --text-primary: #e8ece7;
+  --text-secondary: #9aa9a3;
+  --accent-jade: #62b6a2;
+  --accent-gold: #b99a62;
+  --accent-vermilion: #c96b5b;
+  --status-success: #6da98b;
+  --status-warning: #c7a66a;
+  --status-error: #c96b5b;
+
+  color-scheme: dark;
+}
+
+@layer base {
+  html,
+  body,
+  #root {
+    height: 100%;
+  }
+
+  body {
+    margin: 0;
+    background-color: var(--bg-primary);
+    color: var(--text-primary);
+    font-family: theme('fontFamily.sans');
+    -webkit-font-smoothing: antialiased;
+    font-feature-settings: 'tnum' 1;
+  }
+
+  /* 极低透明度的山水云纹底纹，仅作氛围，不干扰阅读 */
+  body::before {
+    content: '';
+    position: fixed;
+    inset: 0;
+    pointer-events: none;
+    z-index: 0;
+    background-image:
+      radial-gradient(ellipse 60% 40% at 15% 0%, rgba(98, 182, 162, 0.07), transparent 70%),
+      radial-gradient(ellipse 50% 35% at 85% 100%, rgba(185, 154, 98, 0.05), transparent 70%);
+  }
+
+  ::selection {
+    background: rgba(98, 182, 162, 0.28);
+  }
+
+  ::-webkit-scrollbar {
+    width: 10px;
+    height: 10px;
+  }
+  ::-webkit-scrollbar-track {
+    background: transparent;
+  }
+  ::-webkit-scrollbar-thumb {
+    background: #22302f;
+    border-radius: 9999px;
+    border: 3px solid transparent;
+    background-clip: content-box;
+  }
+  ::-webkit-scrollbar-thumb:hover {
+    background: #2f4240;
+    background-clip: content-box;
+  }
+}
+
+@layer components {
+  .panel {
+    @apply rounded-lg border border-subtle bg-ink-800/70 shadow-panel backdrop-blur-sm;
+  }
+
+  .panel-header {
+    @apply flex items-center justify-between border-b border-subtle px-5 py-3.5;
+  }
+
+  .field {
+    @apply w-full rounded-md border border-subtle bg-ink-900/80 px-3 py-2 text-sm text-parchment
+      placeholder:text-slateblue/50 focus:border-jade/60 focus:outline-none focus:ring-1 focus:ring-jade/30;
+  }
+
+  .btn {
+    @apply inline-flex items-center justify-center gap-2 rounded-md px-4 py-2 text-sm font-medium
+      transition-colors disabled:cursor-not-allowed disabled:opacity-50;
+  }
+
+  .btn-primary {
+    @apply btn bg-jade/90 text-ink-950 hover:bg-jade;
+  }
+
+  .btn-ghost {
+    @apply btn border border-subtle bg-transparent text-slateblue hover:border-jade/40 hover:text-parchment;
+  }
+
+  .label {
+    @apply mb-1.5 block text-xs font-medium tracking-wide text-slateblue;
+  }
+}

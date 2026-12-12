@@ -1,0 +1,95 @@
+from fastapi import APIRouter, Depends, Query, status
+from fastapi.responses import StreamingResponse
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.api.deps import get_current_user
+from app.db.session import get_db
+from app.models.user import User
+from app.schemas.chat import (
+    ChatStreamRequest,
+    ConversationCreate,
+    ConversationOut,
+    ConversationUpdate,
+    MessageOut,
+)
+from app.services.chat_service import ChatService
+
+router = APIRouter(prefix="/chat", tags=["chat"])
+
+
+@router.get("/conversations", response_model=list[ConversationOut])
+async def list_conversations(
+    limit: int = Query(default=50, ge=1, le=200),
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> list[ConversationOut]:
+    conversations = await ChatService(db).list_conversations(user, limit=limit)
+    return [ConversationOut.model_validate(item) for item in conversations]
+
+
+@router.post(
+    "/conversations",
+    response_model=ConversationOut,
+    status_code=status.HTTP_201_CREATED,
+)
+async def create_conversation(
+    payload: ConversationCreate,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> ConversationOut:
+    conversation = await ChatService(db).create_conversation(user, payload)
+    return ConversationOut.model_validate(conversation)
+
+
+@router.get("/conversations/{conversation_id}/messages", response_model=list[MessageOut])
+async def list_messages(
+    conversation_id: int,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> list[MessageOut]:
+    messages = await ChatService(db).list_messages(user, conversation_id)
+    return [MessageOut.model_validate(item) for item in messages]
+
+
+@router.patch("/conversations/{conversation_id}", response_model=ConversationOut)
+async def rename_conversation(
+    conversation_id: int,
+    payload: ConversationUpdate,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> ConversationOut:
+    conversation = await ChatService(db).rename_conversation(
+        user, conversation_id, payload.title
+    )
+    return ConversationOut.model_validate(conversation)
+
+
+@router.delete(
+    "/conversations/{conversation_id}", status_code=status.HTTP_204_NO_CONTENT
+)
+async def delete_conversation(
+    conversation_id: int,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> None:
+    await ChatService(db).delete_conversation(user, conversation_id)
+
+
+@router.post("/stream")
+async def stream_chat(
+    payload: ChatStreamRequest,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> StreamingResponse:
+    """SSE 流式对话：event 依次为 meta / delta / done 或 error。"""
+    service = ChatService(db)
+    context = await service.prepare(user, payload)
+    return StreamingResponse(
+        service.stream(context),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "Connection": "keep-alive",
+            "X-Accel-Buffering": "no",
+        },
+    )
