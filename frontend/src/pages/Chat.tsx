@@ -143,6 +143,13 @@ export default function ChatPage() {
     const content = draft.trim()
     if (!content || !canChat || streaming) return
 
+    if (import.meta.env.MODE === 'preview') {
+      const created_at = new Date().toISOString()
+      setMessages(prev => [...prev, { id: Date.now(), role: 'user', content, created_at },
+        { id: Date.now()+1, role: 'assistant', created_at, content: '示例回复 · HX-1001 当前可用库存 3 件，低于补货线 10 件，建议至少补充 7 件。预览未调用模型或库存服务。' }])
+      setDraft('')
+      return
+    }
     setDraft('')
     setError(null)
     setSummary(''); setStreaming(true)
@@ -272,7 +279,7 @@ export default function ChatPage() {
             { to: '/mcp', label: 'MCP 工具', icon: Plug },
             { to: '/memory', label: '记忆', icon: BrainCircuit },
             { to: '/tasks', label: '任务', icon: ListChecks },
-          ].map(({ to, label, icon: Icon }) => (
+          ].filter(item => import.meta.env.MODE !== 'preview' || ['/skills','/mcp'].includes(item.to)).map(({ to, label, icon: Icon }) => (
             <Link
               key={to}
               to={to}
@@ -302,7 +309,7 @@ export default function ChatPage() {
             </div>
             {!canChat && (
               <Link
-                to="/models"
+                to={import.meta.env.MODE === 'preview' ? '/agents' : '/models'}
                 className="mt-6 rounded-full border border-gold/30 bg-gold/10 px-3 py-1 text-[11px] text-gold-soft hover:border-gold/50"
               >
                 尚未配置可用模型，前往模型广场添加服务商
@@ -415,7 +422,7 @@ export default function ChatPage() {
               </span>
             )}
             {!canChat && (
-              <Link to="/models" className="text-[11px] text-gold-soft hover:text-gold">
+              <Link to={import.meta.env.MODE === 'preview' ? '/agents' : '/models'} className="text-[11px] text-gold-soft hover:text-gold">
                 尚未配置可用模型，前往模型广场
               </Link>
             )}

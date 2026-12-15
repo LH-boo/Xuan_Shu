@@ -132,7 +132,7 @@ export function AppLayout() {
         )}
 
         <nav className="flex-1 space-y-5 overflow-y-auto px-2 py-3">
-          {navGroups.map((group) => (
+          {navGroups.map(group => (import.meta.env.MODE === 'preview' ? { ...group, items: group.items.filter(item => ['/chat','/agents','/skills','/mcp'].includes(item.to)) } : group)).filter(group => group.items.length).map((group) => (
             <div key={group.label || 'top'}>
               {group.label && !collapsed && (
                 <p className="mb-1 px-2 text-[10px] tracking-[0.22em] text-slateblue/40">
@@ -215,6 +215,7 @@ export function AppLayout() {
             immersive ? 'overflow-hidden' : 'overflow-y-auto px-6 py-6',
           )}
         >
+          {import.meta.env.MODE === 'preview' && <div className="bg-ink-900 text-center text-xs text-gold py-1">前端预览 · 示例数据 · 不保存更改</div>}
           <Outlet />
         </main>
       </div>

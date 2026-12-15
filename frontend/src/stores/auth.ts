@@ -19,7 +19,7 @@ interface AuthState {
 
 export const useAuthStore = create<AuthState>((set) => ({
   user: null,
-  token: localStorage.getItem(TOKEN_KEY),
+  token: import.meta.env.MODE === 'preview' ? null : localStorage.getItem(TOKEN_KEY),
   loading: false,
   error: null,
 
@@ -63,7 +63,7 @@ export const useAuthStore = create<AuthState>((set) => ({
   setUser: (user) => set({ user }),
 
   logout: () => {
-    localStorage.removeItem(TOKEN_KEY)
+    if (import.meta.env.MODE !== 'preview') localStorage.removeItem(TOKEN_KEY)
     set({ user: null, token: null })
   },
 }))

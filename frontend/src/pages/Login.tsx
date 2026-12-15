@@ -6,6 +6,7 @@ import { useAuthStore } from '@/stores/auth'
 type Mode = 'login' | 'register'
 
 export default function LoginPage() {
+  const preview = import.meta.env.MODE === 'preview'
   const { token, login, register } = useAuthStore()
   const navigate = useNavigate()
   const [mode, setMode] = useState<Mode>('login')
@@ -19,6 +20,11 @@ export default function LoginPage() {
 
   async function handleSubmit(event: React.FormEvent) {
     event.preventDefault()
+    if (preview) {
+      useAuthStore.setState({ token: 'preview', user: { id: 1, username: '访客', role: '前端预览', status: 1, email: '', created_at: '' } })
+      navigate('/chat', { replace: true })
+      return
+    }
     setError(null)
     setSubmitting(true)
     try {
@@ -79,7 +85,7 @@ export default function LoginPage() {
             {mode === 'login' ? '登入玄枢' : '开宗立户'}
           </p>
           <p className="mt-1 text-sm text-slateblue">
-            {mode === 'login' ? '使用你的账号继续工作' : '创建账号后即可进入工作台'}
+            {preview ? '前端预览 · 使用示例数据，无需输入账号或密码' : mode === 'login' ? '使用你的账号继续工作' : '创建账号后即可进入工作台'}
           </p>
 
           <form className="mt-8 space-y-4" onSubmit={handleSubmit}>
@@ -90,7 +96,7 @@ export default function LoginPage() {
               <input
                 id="username"
                 className="field"
-                value={username}
+                readOnly={preview} value={preview ? '访客体验' : username}
                 onChange={(e) => setUsername(e.target.value)}
                 autoComplete="username"
                 required
@@ -122,7 +128,7 @@ export default function LoginPage() {
                 id="password"
                 type="password"
                 className="field"
-                value={password}
+                readOnly={preview} value={preview ? 'demo-only' : password}
                 onChange={(e) => setPassword(e.target.value)}
                 autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
                 minLength={8}
@@ -137,11 +143,11 @@ export default function LoginPage() {
             )}
 
             <button type="submit" className="btn-primary w-full" disabled={submitting}>
-              {submitting ? '处理中…' : mode === 'login' ? '登入' : '注册并登入'}
+              {preview ? '免登录预览工作台' : submitting ? '处理中…' : mode === 'login' ? '登入' : '注册并登入'}
             </button>
           </form>
 
-          <button
+          {!preview && <button
             type="button"
             className="mt-6 text-xs text-slateblue hover:text-jade-soft"
             onClick={() => {
@@ -150,7 +156,7 @@ export default function LoginPage() {
             }}
           >
             {mode === 'login' ? '还没有账号？注册一个' : '已有账号？返回登入'}
-          </button>
+          </button>}
         </div>
       </section>
     </div>

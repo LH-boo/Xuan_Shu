@@ -1,5 +1,5 @@
 import { useEffect, type ReactNode } from 'react'
-import { Navigate, createBrowserRouter } from 'react-router-dom'
+import { Navigate, createHashRouter, createBrowserRouter } from 'react-router-dom'
 
 import { AppLayout } from '@/layouts/AppLayout'
 import AgentDetailPage from '@/pages/AgentDetail'
@@ -28,7 +28,8 @@ function RequireAuth({ children }: { children: ReactNode }) {
   return <>{children}</>
 }
 
-export const router = createBrowserRouter([
+const createRouter = import.meta.env.MODE === 'preview' ? createHashRouter : createBrowserRouter
+export const router = createRouter([
   { path: '/login', element: <LoginPage /> },
   {
     path: '/',
