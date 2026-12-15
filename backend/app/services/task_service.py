@@ -1,4 +1,5 @@
 import asyncio
+from app.services.runtime import complete
 from datetime import datetime
 
 import httpx
@@ -118,7 +119,7 @@ async def run_task(task_id: int) -> None:
         )
 
         agent = await AgentRepository(db).get(task.agent_id)
-        if agent is None:
+        if agent is None or agent.user_id != task.user_id or not agent.enabled:
             await _fail(tasks, task, "Agent 不存在")
             return
 
@@ -166,22 +167,10 @@ async def run_task(task_id: int) -> None:
 
         try:
             async with httpx.AsyncClient(timeout=timeout) as client:
-                response = await client.post(url, json=body, headers=headers)
-        except httpx.HTTPError as exc:
-            await _fail(tasks, task, f"请求模型服务失败：{exc}")
-            return
-
-        if response.status_code >= 400:
-            raw = response.text[:300]
-            await _fail(tasks, task, f"模型服务返回 {response.status_code}：{raw}")
-            return
-
-        try:
-            data = response.json()
-            content = (data["choices"][0]["message"]["content"] or "").strip()
-            usage = data.get("usage")
-        except (ValueError, KeyError, IndexError, TypeError):
-            await _fail(tasks, task, "模型返回格式异常")
+                content, usage = await complete(
+                    client, url, headers, body, db, task.user_id, agent.id)
+        except Exception as exc:
+            await _fail(tasks, task, f"模型或工具请求失败：{type(exc).__name__}")
             return
 
         if not content:

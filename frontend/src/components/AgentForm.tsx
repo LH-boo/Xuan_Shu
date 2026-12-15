@@ -1,3 +1,6 @@
+import { useEffect, useState } from 'react'
+import { api } from '@/api/client'
+import type { McpServer } from '@/types'
 import { Loader2 } from 'lucide-react'
 
 import type { ModelInfo, Skill } from '@/types'
@@ -8,6 +11,7 @@ export interface AgentFormValues {
   system_prompt: string
   model_id: string
   enabled: boolean
+  tool_ids: number[]
   skill_ids: number[]
 }
 
@@ -17,6 +21,7 @@ export const emptyAgentForm: AgentFormValues = {
   system_prompt: '',
   model_id: '',
   enabled: true,
+  tool_ids: [],
   skill_ids: [],
 }
 
@@ -41,6 +46,11 @@ export function AgentForm({
   onSubmit,
   onCancel,
 }: AgentFormProps) {
+  const [servers, setServers] = useState<McpServer[]>([])
+  const [toolError, setToolError] = useState(false)
+  useEffect(() => {
+    api.get<McpServer[]>('/mcp/servers').then(setServers).catch(() => setToolError(true))
+  }, [])
   function toggleSkill(skillId: number) {
     const selected = values.skill_ids.includes(skillId)
     onChange({
@@ -110,6 +120,22 @@ export function AgentForm({
         />
       </div>
 
+      <div>
+        <label className="label">绑定 MCP 工具</label>
+        <p className="mb-2 text-xs text-slateblue">勾选后模型可在对话和后台任务中自动调用。仅选择可信的只读工具。</p>
+        {toolError ? <p role="alert">工具列表加载失败，请刷新后再编辑。</p> :
+          !servers.some(s => s.tools.length) && <p className="text-xs">请先在 MCP 工具页同步工具。</p>}
+        {servers.map(s => s.tools.map(t => {
+          const selected = values.tool_ids.includes(t.id)
+          const disabled = !s.enabled || !t.enabled
+          return <label key={t.id} className="flex items-center gap-2 py-1 text-sm" title={t.description}>
+            <input type="checkbox" checked={selected} disabled={disabled && !selected}
+              onChange={() => onChange({ ...values, tool_ids: selected
+                ? values.tool_ids.filter(id => id !== t.id) : [...values.tool_ids, t.id] })} />
+            {s.name} / {t.name} {disabled && '（已停用）'}
+          </label>
+        }))}
+      </div>
       <div>
         <label className="label">绑定技能</label>
         {skills.length === 0 ? (

@@ -52,6 +52,7 @@ export interface Agent {
   system_prompt: string
   model_id: number | null
   enabled: boolean
+  tool_ids: number[]
   skill_ids: number[]
   created_at: string
   updated_at: string

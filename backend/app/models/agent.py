@@ -7,7 +7,25 @@ from app.db.session import Base
 from app.models.skill import Skill, agent_skills
 
 
+from sqlalchemy import Table, Column
+from app.models.mcp import McpTool
+
+agent_tools = Table(
+    "agent_mcp_tools", Base.metadata,
+    Column("agent_id", ForeignKey("agents.id", ondelete="CASCADE"), primary_key=True),
+    Column("tool_id", ForeignKey("mcp_tools.id", ondelete="CASCADE"), primary_key=True),
+)
+
+
 class Agent(Base):
+    tools: Mapped[list[McpTool]] = relationship(
+        secondary=agent_tools, lazy="selectin", order_by=McpTool.id
+    )
+
+    @property
+    def tool_ids(self) -> list[int]:
+        return [tool.id for tool in self.tools]
+
     __tablename__ = "agents"
 
     id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)

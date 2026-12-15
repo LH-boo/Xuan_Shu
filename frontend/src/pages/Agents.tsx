@@ -63,6 +63,7 @@ export default function AgentsPage() {
         system_prompt: form.system_prompt,
         model_id: form.model_id ? Number(form.model_id) : null,
         enabled: form.enabled,
+        tool_ids: form.tool_ids,
         skill_ids: form.skill_ids,
       })
       setForm(emptyAgentForm)

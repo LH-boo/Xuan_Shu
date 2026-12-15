@@ -13,6 +13,7 @@ import {
 import clsx from 'clsx'
 
 import { api } from '@/api/client'
+import { UsagePanel } from '@/components/UsagePanel'
 import { streamChat } from '@/api/chat'
 import type { Agent, ChatMessage, Conversation, ModelInfo, Skill } from '@/types'
 
@@ -39,6 +40,7 @@ export default function ChatPage() {
   const [conversations, setConversations] = useState<Conversation[]>([])
   const [activeId, setActiveId] = useState<number | null>(null)
   const [messages, setMessages] = useState<ChatMessage[]>([])
+  const [summary, setSummary] = useState('')
   const [streaming, setStreaming] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [menuOpen, setMenuOpen] = useState(false)
@@ -94,7 +96,7 @@ export default function ChatPage() {
     if (streaming) return
     setMenuOpen(false)
     setError(null)
-    setActiveId(id)
+    setSummary(''); setActiveId(id)
     const conversation = conversations.find((item) => item.id === id)
     setAgentId(conversation?.agent_id ? String(conversation.agent_id) : '')
     if (conversation?.model_id) setModelId(String(conversation.model_id))
@@ -102,7 +104,7 @@ export default function ChatPage() {
       const data = await api.get<ChatMessage[]>(`/chat/conversations/${id}/messages`)
       setMessages(data)
     } catch (err) {
-      setMessages([])
+      setSummary(''); setMessages([])
       setError((err as Error).message)
     }
   }
@@ -118,7 +120,7 @@ export default function ChatPage() {
     setMenuOpen(false)
     setActiveId(null)
     setAgentId('')
-    setMessages([])
+    setSummary(''); setMessages([])
     setError(null)
   }
 
@@ -130,7 +132,7 @@ export default function ChatPage() {
       setConversations((prev) => prev.filter((item) => item.id !== id))
       if (activeId === id) {
         setActiveId(null)
-        setMessages([])
+        setSummary(''); setMessages([])
       }
     } catch (err) {
       setError((err as Error).message)
@@ -143,7 +145,7 @@ export default function ChatPage() {
 
     setDraft('')
     setError(null)
-    setStreaming(true)
+    setSummary(''); setStreaming(true)
 
     const now = new Date().toISOString()
     const userTemp = -Date.now()
@@ -165,6 +167,10 @@ export default function ChatPage() {
         },
         {
           onMeta: ({ conversation_id }) => setActiveId(conversation_id),
+          onUsage: usage => setMessages(prev => prev.map(item =>
+            item.id === assistantTemp ? { ...item, token_usage: usage } : item)),
+          onCompression: value => setSummary(
+            `已压缩 ${value.count} 条 · ${value.mode === 'model' ? '模型摘要' : '本地摘录'}`),
           onDelta: ({ content: piece }) =>
             setMessages((prev) =>
               prev.map((item) =>
@@ -424,6 +430,7 @@ export default function ChatPage() {
             </span>
           </div>
 
+          <UsagePanel messages={messages} streaming={streaming} summary={summary} />
           {/* 输入区 */}
           <div className="px-4 pb-3">
             <textarea

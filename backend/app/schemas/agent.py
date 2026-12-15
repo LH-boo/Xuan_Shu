@@ -9,6 +9,7 @@ class AgentCreate(BaseModel):
     system_prompt: str = Field(default="", max_length=20000)
     model_id: int | None = None
     enabled: bool = True
+    tool_ids: list[int] = Field(default_factory=list)
     skill_ids: list[int] = Field(default_factory=list)
 
     @field_validator("name")
@@ -26,6 +27,7 @@ class AgentUpdate(BaseModel):
     system_prompt: str | None = Field(default=None, max_length=20000)
     model_id: int | None = None
     enabled: bool | None = None
+    tool_ids: list[int] | None = None
     skill_ids: list[int] | None = None
 
     @field_validator("name")
@@ -48,6 +50,7 @@ class AgentOut(BaseModel):
     system_prompt: str
     model_id: int | None
     enabled: bool
+    tool_ids: list[int] = Field(default_factory=list)
     skill_ids: list[int] = Field(default_factory=list)
     created_at: datetime
     updated_at: datetime

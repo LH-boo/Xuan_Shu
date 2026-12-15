@@ -1,4 +1,5 @@
 from sqlalchemy import delete, select
+from app.models.agent import agent_tools
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -55,12 +56,19 @@ class McpRepository:
     async def replace_tools(
         self, server: McpServer, tools: list[McpTool]
     ) -> McpServer:
-        """先删除旧工具再写入新工具，避免同名唯一约束冲突。"""
-        server.tools = []
-        await self.db.flush()
-        for tool in tools:
-            tool.server_id = server.id
-        server.tools = tools
+        # Keep IDs and enable flags across synchronization. Explicitly unlink
+        # removed tools even when SQLite foreign keys are disabled.
+        old = {t.name: t for t in server.tools}
+        current = []
+        for incoming in tools:
+            tool = old.pop(incoming.name, incoming)
+            tool.description = incoming.description or ""
+            tool.input_schema = incoming.input_schema
+            current.append(tool)
+        if old:
+            await self.db.execute(delete(agent_tools).where(
+                agent_tools.c.tool_id.in_([t.id for t in old.values()])))
+        server.tools = current
         await self.db.commit()
         return await self.get(server.id)  # type: ignore[return-value]
 
@@ -68,6 +76,8 @@ class McpRepository:
         await self.db.execute(
             delete(McpCallLog).where(McpCallLog.server_id == server.id)
         )
+        await self.db.execute(delete(agent_tools).where(
+            agent_tools.c.tool_id.in_(select(McpTool.id).where(McpTool.server_id == server.id))))
         await self.db.delete(server)
         await self.db.commit()
 

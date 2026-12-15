@@ -4,6 +4,8 @@ const BASE_URL = '/api/v1'
 
 export interface StreamCallbacks {
   onMeta?: (data: { conversation_id: number }) => void
+  onUsage?: (usage: Record<string, unknown>) => void
+  onCompression?: (value: Record<string, unknown>) => void
   onDelta?: (data: { content: string }) => void
   onDone?: (data: { message_id: number }) => void
   onError?: (detail: string) => void
@@ -66,6 +68,10 @@ export async function streamChat(
 
     if (name === 'meta') {
       callbacks.onMeta?.(payload as { conversation_id: number })
+    } else if (name === 'usage') {
+      callbacks.onUsage?.(payload)
+    } else if (name === 'compression') {
+      callbacks.onCompression?.(payload)
     } else if (name === 'delta') {
       callbacks.onDelta?.(payload as { content: string })
     } else if (name === 'done') {

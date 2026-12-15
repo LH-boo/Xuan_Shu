@@ -42,6 +42,7 @@ export default function AgentDetailPage() {
         system_prompt: agentData.system_prompt,
         model_id: agentData.model_id === null ? '' : String(agentData.model_id),
         enabled: agentData.enabled,
+        tool_ids: agentData.tool_ids,
         skill_ids: agentData.skill_ids,
       })
       setError(null)
@@ -71,6 +72,7 @@ export default function AgentDetailPage() {
         system_prompt: form.system_prompt,
         model_id: form.model_id ? Number(form.model_id) : null,
         enabled: form.enabled,
+        tool_ids: form.tool_ids,
         skill_ids: form.skill_ids,
       })
       setAgent(updated)
@@ -80,6 +82,7 @@ export default function AgentDetailPage() {
         system_prompt: updated.system_prompt,
         model_id: updated.model_id === null ? '' : String(updated.model_id),
         enabled: updated.enabled,
+        tool_ids: updated.tool_ids,
         skill_ids: updated.skill_ids,
       })
     } catch (err) {

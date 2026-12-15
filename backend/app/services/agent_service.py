@@ -1,7 +1,9 @@
 from fastapi import HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from sqlalchemy import select
 from app.models.agent import Agent
+from app.models.mcp import McpTool, McpServer
 from app.models.skill import Skill
 from app.models.user import User
 from app.repositories.agent_repository import AgentRepository
@@ -25,6 +27,7 @@ class AgentService:
     """Agent 配置的增删改查，按当前用户隔离。"""
 
     def __init__(self, db: AsyncSession) -> None:
+        self.db = db
         self.agents = AgentRepository(db)
         self.providers = ProviderRepository(db)
         self.skills = SkillRepository(db)
@@ -64,6 +67,17 @@ class AgentService:
             )
         return skills
 
+    async def _resolve_tools(self, user: User, ids: list[int]) -> list[McpTool]:
+        if not ids:
+            return []
+        tools = list(await self.db.scalars(
+            select(McpTool).join(McpServer).where(
+                McpServer.user_id == user.id, McpTool.id.in_(ids),
+                McpTool.enabled.is_(True), McpServer.enabled.is_(True))))
+        if len(tools) != len(set(ids)):
+            raise HTTPException(400, "工具不存在、未授权或已停用，请刷新后重新选择")
+        return tools
+
     async def create_agent(self, user: User, payload: AgentCreate) -> Agent:
         await self._ensure_name_available(user, payload.name)
         await self._ensure_model(payload.model_id)
@@ -76,6 +90,7 @@ class AgentService:
             model_id=payload.model_id,
             enabled=payload.enabled,
         )
+        agent.tools = await self._resolve_tools(user, payload.tool_ids)
         agent.skills = skills
         return await self.agents.create(agent)
 
@@ -89,6 +104,8 @@ class AgentService:
             await self._ensure_name_available(user, data["name"], exclude_id=agent.id)
         if "model_id" in data:
             await self._ensure_model(data["model_id"])
+        if "tool_ids" in data:
+            agent.tools = await self._resolve_tools(user, data.pop("tool_ids") or [])
         if "skill_ids" in data:
             skill_ids = data.pop("skill_ids") or []
             agent.skills = await self._resolve_skills(user, skill_ids)
