@@ -27,6 +27,10 @@ export async function streamChat(
   callbacks: StreamCallbacks,
   signal?: AbortSignal,
 ): Promise<void> {
+  if (import.meta.env.MODE === 'preview') {
+    const { previewChat } = await import('./preview')
+    return previewChat(body, callbacks)
+  }
   const token = localStorage.getItem('xuanshu.token')
   const response = await fetch(`${BASE_URL}/chat/stream`, {
     method: 'POST',

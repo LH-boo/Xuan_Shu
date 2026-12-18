@@ -38,6 +38,10 @@ interface StreamCallbacks {
 
 /** 读取任务事件 SSE，事件类型为 status / answer / error，结束时服务端推送 done。 */
 async function streamTaskEvents(taskId: number, callbacks: StreamCallbacks, signal: AbortSignal) {
+  if (import.meta.env.MODE === 'preview') {
+    const { replayTask } = await import('@/api/preview')
+    return replayTask(taskId, callbacks.onEvent, signal)
+  }
   const token = localStorage.getItem('xuanshu.token')
   const response = await fetch(`/api/v1/tasks/${taskId}/events`, {
     headers: {
@@ -206,7 +210,7 @@ export default function TasksPage() {
     try {
       const task = await api.get<Task>(`/tasks/${taskId}`)
       setSelectedTask(task)
-      if (task.status === 'pending' || task.status === 'running') startStream(taskId)
+      if (import.meta.env.MODE === 'preview' || task.status === 'pending' || task.status === 'running') startStream(taskId)
     } catch (err) {
       setSelectedTask(null)
       setError((err as Error).message)

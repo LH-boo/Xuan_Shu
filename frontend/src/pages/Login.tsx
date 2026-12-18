@@ -21,8 +21,9 @@ export default function LoginPage() {
   async function handleSubmit(event: React.FormEvent) {
     event.preventDefault()
     if (preview) {
-      useAuthStore.setState({ token: 'preview', user: { id: 1, username: '访客', role: '前端预览', status: 1, email: '', created_at: '' } })
-      navigate('/chat', { replace: true })
+      const { guest } = await import('@/api/preview')
+      useAuthStore.setState({ token: 'preview', user: { ...guest } })
+      navigate('/dashboard', { replace: true })
       return
     }
     setError(null)
@@ -89,6 +90,12 @@ export default function LoginPage() {
           </p>
 
           <form className="mt-8 space-y-4" onSubmit={handleSubmit}>
+            {preview ? (
+              <div className="panel space-y-3 p-5 text-sm text-slateblue">
+                <p className="text-parchment">体验库存助手的工作流程</p>
+                <p>查询库存、查看工具日志，再创建补货任务。所有操作仅使用浏览器内的示例数据。</p>
+              </div>
+            ) : <>
             <div>
               <label className="label" htmlFor="username">
                 用户名
@@ -136,6 +143,7 @@ export default function LoginPage() {
               />
             </div>
 
+            </>}
             {error && (
               <p className="rounded border border-vermilion/30 bg-vermilion/10 px-3 py-2 text-xs text-vermilion">
                 {error}
@@ -143,7 +151,7 @@ export default function LoginPage() {
             )}
 
             <button type="submit" className="btn-primary w-full" disabled={submitting}>
-              {preview ? '免登录预览工作台' : submitting ? '处理中…' : mode === 'login' ? '登入' : '注册并登入'}
+              {preview ? '进入演示工作台' : submitting ? '处理中…' : mode === 'login' ? '登入' : '注册并登入'}
             </button>
           </form>
 

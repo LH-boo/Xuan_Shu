@@ -26,7 +26,7 @@ const navGroups = [
     label: '',
     items: [
       { to: '/chat', label: '对话模式', icon: MessagesSquare },
-      { to: '/agents', label: '守护进程', icon: Bot },
+      { to: '/agents', label: 'Agent 管理', icon: Bot },
     ],
   },
   {
@@ -38,7 +38,7 @@ const navGroups = [
     ],
   },
   {
-    label: '可观测性',
+    label: '技能与工具',
     items: [
       { to: '/skills', label: 'Skills', icon: Sparkles },
       { to: '/mcp', label: 'MCP 工具', icon: Plug },
@@ -46,7 +46,7 @@ const navGroups = [
     ],
   },
   {
-    label: '用量',
+    label: '模型与账户',
     items: [
       { to: '/models', label: '模型广场', icon: Boxes },
       { to: '/settings/api', label: 'API 管理', icon: KeyRound },
@@ -73,7 +73,7 @@ export function AppLayout() {
   const { user, restore, logout } = useAuthStore()
   const location = useLocation()
   const navigate = useNavigate()
-  const [collapsed, setCollapsed] = useState(false)
+  const [collapsed, setCollapsed] = useState(() => window.innerWidth < 768)
 
   useEffect(() => {
     if (!user) void restore()
@@ -132,7 +132,7 @@ export function AppLayout() {
         )}
 
         <nav className="flex-1 space-y-5 overflow-y-auto px-2 py-3">
-          {navGroups.map(group => (import.meta.env.MODE === 'preview' ? { ...group, items: group.items.filter(item => ['/chat','/agents','/skills','/mcp'].includes(item.to)) } : group)).filter(group => group.items.length).map((group) => (
+          {navGroups.map((group) => (
             <div key={group.label || 'top'}>
               {group.label && !collapsed && (
                 <p className="mb-1 px-2 text-[10px] tracking-[0.22em] text-slateblue/40">
@@ -203,19 +203,24 @@ export function AppLayout() {
             <div className="flex items-center gap-3 text-[11px] text-slateblue/60">
               <span className="inline-flex items-center gap-1.5">
                 <span className="h-1.5 w-1.5 rounded-full bg-pine" />
-                本地开发环境
+                {import.meta.env.MODE === 'preview' ? '本地演示' : '已登录'}
               </span>
             </div>
           </header>
         )}
 
+        {import.meta.env.MODE === 'preview' && (
+          <div className="flex shrink-0 items-center justify-center gap-3 border-b border-gold/20 bg-gold/5 py-1.5 text-xs text-gold">
+            <span>模拟演示 · 刷新后重置</span>
+            <button className="underline underline-offset-2" onClick={() => window.location.reload()}>重置演示</button>
+          </div>
+        )}
         <main
           className={clsx(
             'min-h-0 flex-1',
             immersive ? 'overflow-hidden' : 'overflow-y-auto px-6 py-6',
           )}
         >
-          {import.meta.env.MODE === 'preview' && <div className="bg-ink-900 text-center text-xs text-gold py-1">前端预览 · 示例数据 · 不保存更改</div>}
           <Outlet />
         </main>
       </div>

@@ -143,13 +143,6 @@ export default function ChatPage() {
     const content = draft.trim()
     if (!content || !canChat || streaming) return
 
-    if (import.meta.env.MODE === 'preview') {
-      const created_at = new Date().toISOString()
-      setMessages(prev => [...prev, { id: Date.now(), role: 'user', content, created_at },
-        { id: Date.now()+1, role: 'assistant', created_at, content: '示例回复 · HX-1001 当前可用库存 3 件，低于补货线 10 件，建议至少补充 7 件。预览未调用模型或库存服务。' }])
-      setDraft('')
-      return
-    }
     setDraft('')
     setError(null)
     setSummary(''); setStreaming(true)
@@ -208,7 +201,7 @@ export default function ChatPage() {
     <div className="relative flex h-full flex-col overflow-hidden bg-ink-950">
       {/* 背景：水墨山水 + 渐变压暗 + 云纹氛围 */}
       <div className="pointer-events-none absolute inset-0">
-        <img src={BACKDROP} alt="" className="h-full w-full object-cover opacity-30" />
+        {import.meta.env.MODE !== 'preview' && <img src={BACKDROP} alt="" className="h-full w-full object-cover opacity-30" />}
         <div className="absolute inset-0 bg-gradient-to-b from-ink-950/85 via-ink-950/60 to-ink-950/95" />
         <div className="absolute inset-0 bg-[radial-gradient(ellipse_60%_45%_at_50%_35%,rgba(98,182,162,0.06),transparent_70%)]" />
       </div>
@@ -218,6 +211,7 @@ export default function ChatPage() {
         <div className="relative flex items-center gap-2">
           <button
             type="button"
+            disabled={streaming}
             onClick={() => setMenuOpen((open) => !open)}
             className="inline-flex items-center gap-2 rounded-md border border-white/10 bg-ink-900/60 px-2.5 py-1 font-mono text-[11px] text-parchment/90 backdrop-blur transition-colors hover:border-jade/30"
           >
@@ -273,13 +267,13 @@ export default function ChatPage() {
           )}
         </div>
 
-        <div className="flex items-center gap-1.5">
+        <div className="hidden items-center gap-1.5 md:flex">
           {[
             { to: '/skills', label: 'Skills', icon: Sparkles },
             { to: '/mcp', label: 'MCP 工具', icon: Plug },
             { to: '/memory', label: '记忆', icon: BrainCircuit },
             { to: '/tasks', label: '任务', icon: ListChecks },
-          ].filter(item => import.meta.env.MODE !== 'preview' || ['/skills','/mcp'].includes(item.to)).map(({ to, label, icon: Icon }) => (
+          ].map(({ to, label, icon: Icon }) => (
             <Link
               key={to}
               to={to}
@@ -307,9 +301,15 @@ export default function ChatPage() {
             <div className="mt-6 flex h-8 w-8 rotate-3 items-center justify-center rounded-[3px] bg-vermilion/85 font-serif text-[13px] text-ink-950 shadow-panel">
               枢
             </div>
+            {import.meta.env.MODE === 'preview' && canChat && (
+              <button className="btn-ghost mt-4 text-xs" onClick={() => {
+                if (agents.some(a => a.id === 1 && a.enabled)) setAgentId('1')
+                setDraft('查询 HX-1001 的可用库存，建议补货多少？')
+              }}>试试查询 HX-1001 库存</button>
+            )}
             {!canChat && (
               <Link
-                to={import.meta.env.MODE === 'preview' ? '/agents' : '/models'}
+                to="/models"
                 className="mt-6 rounded-full border border-gold/30 bg-gold/10 px-3 py-1 text-[11px] text-gold-soft hover:border-gold/50"
               >
                 尚未配置可用模型，前往模型广场添加服务商
@@ -422,7 +422,7 @@ export default function ChatPage() {
               </span>
             )}
             {!canChat && (
-              <Link to={import.meta.env.MODE === 'preview' ? '/agents' : '/models'} className="text-[11px] text-gold-soft hover:text-gold">
+              <Link to="/models" className="text-[11px] text-gold-soft hover:text-gold">
                 尚未配置可用模型，前往模型广场
               </Link>
             )}

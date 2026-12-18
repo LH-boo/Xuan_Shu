@@ -19,7 +19,7 @@ export function UsagePanel({ messages, streaming, summary }: {
       <span>输出 {fmt(usage?.completion_tokens)}</span>
       <span>本轮 {fmt(usage?.total_tokens)}</span>
       <span title="对已加载的回复求和，含工具循环和摘要调用">已加载合计 {values.length ? fmt(values.reduce((a,b) => a+b, 0)) : '—'}</span>
-      <span className="ml-auto text-[11px]">{streaming && !usage ? '等待服务商回传' :
+      <span className="ml-auto text-[11px]">{import.meta.env.MODE === 'preview' ? '模拟用量' : streaming && !usage ? '等待服务商回传' :
         !usage?.total_tokens && replies.length ? '未返回完整用量' : incomplete ? '仅含已报告用量' : '服务商回传'}</span>
       {summary && <span className="text-amber">{summary}</span>}
     </section>

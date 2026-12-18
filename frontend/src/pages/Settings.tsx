@@ -7,7 +7,6 @@ import { StatusPill } from '@/components/StatusPill'
 import { useAuthStore } from '@/stores/auth'
 import type { User } from '@/types'
 
-const levels = ['初入玄门', '炼气', '筑基', '金丹', '元婴', '化神', '渡劫', '飞升']
 
 type Notice = { tone: 'ok' | 'err'; text: string } | null
 
@@ -144,6 +143,8 @@ export default function SettingsPage() {
         </form>
 
         <form className="panel" onSubmit={handlePassword}>
+          <fieldset disabled={import.meta.env.MODE === 'preview'}>
+          {import.meta.env.MODE === 'preview' && <p className="p-4 text-xs text-gold">访客演示不接受真实密码</p>}
           <div className="panel-header">
             <p className="text-sm text-parchment">修改密码</p>
             <StatusPill tone="neutral">至少 8 位</StatusPill>
@@ -220,40 +221,9 @@ export default function SettingsPage() {
               </button>
             </div>
           </div>
+          </fieldset>
         </form>
 
-        <div className="panel lg:col-span-2">
-          <div className="panel-header">
-            <p className="text-sm text-parchment">成长进度</p>
-            <StatusPill tone="gold">阶段六</StatusPill>
-          </div>
-          <div className="px-5 py-5">
-            <div className="flex items-end justify-between">
-              <p className="font-serif text-lg text-parchment">初入玄门</p>
-              <p className="font-mono text-xs text-slateblue">0 EXP</p>
-            </div>
-            <div className="mt-3 h-1.5 rounded-full bg-ink-600">
-              <div className="h-1.5 w-1/12 rounded-full bg-jade/70" />
-            </div>
-            <div className="mt-5 flex flex-wrap gap-1.5">
-              {levels.map((level, index) => (
-                <span
-                  key={level}
-                  className={
-                    index === 0
-                      ? 'rounded border border-jade/30 bg-jade/10 px-2 py-0.5 text-[11px] text-jade-soft'
-                      : 'rounded border border-subtle px-2 py-0.5 text-[11px] text-slateblue/50'
-                  }
-                >
-                  {level}
-                </span>
-              ))}
-            </div>
-            <p className="mt-4 text-xs leading-6 text-slateblue/70">
-              经验来自有效任务、Agent 创建与技能使用，不以消息数量计。
-            </p>
-          </div>
-        </div>
       </div>
     </div>
   )

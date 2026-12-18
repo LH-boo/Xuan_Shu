@@ -129,7 +129,8 @@ export default function ModelsPage() {
               <input
                 className="field"
                 type="password"
-                placeholder="sk-..."
+                disabled={import.meta.env.MODE === 'preview'}
+                placeholder={import.meta.env.MODE === 'preview' ? '演示无需密钥' : 'sk-...'}
                 value={form.api_key}
                 onChange={(e) => setForm({ ...form, api_key: e.target.value })}
               />

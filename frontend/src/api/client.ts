@@ -26,9 +26,8 @@ export async function parseError(response: Response): Promise<string> {
 
 export async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   if (import.meta.env.MODE === 'preview') {
-    if (init.method && init.method !== 'GET') throw new ApiError(403, '预览模式仅展示示例，不保存更改')
-    const { previewData } = await import('./preview')
-    return structuredClone(previewData[path] ?? []) as T
+    const { previewRequest } = await import('./preview')
+    return structuredClone(previewRequest(path, init)) as T
   }
   const response = await fetch(`${BASE_URL}${path}`, {
     ...init,
