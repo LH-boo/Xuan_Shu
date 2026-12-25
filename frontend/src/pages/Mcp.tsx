@@ -6,7 +6,9 @@ import { api } from '@/api/client'
 import { EmptyState } from '@/components/EmptyState'
 import { PageHeader } from '@/components/PageHeader'
 import { StatusPill } from '@/components/StatusPill'
-import type { McpCallLog, McpServer, McpTool } from '@/types'
+import type { McpCallLog, McpCallResult, McpServer, McpTool } from '@/types'
+import { formatOrders, SaveMemory } from '@/components/LocalContext'
+import { transitExample } from '@/examples'
 
 interface ServerFormValues {
   id: number | null
@@ -56,8 +58,40 @@ export default function McpPage() {
 
   const [callTarget, setCallTarget] = useState<{ serverId: number; tool: McpTool } | null>(null)
   const [callArgs, setCallArgs] = useState('{}')
-  const [callResult, setCallResult] = useState<{ ok: boolean; text: string } | null>(null)
+  const [callResult, setCallResult] = useState<{ ok: boolean; text: string; orders?: string } | null>(null)
   const [calling, setCalling] = useState(false)
+  const [connecting, setConnecting] = useState(false)
+
+  async function connectLocal() {
+    setConnecting(true)
+    setError(null)
+    setNotice(null)
+    try {
+      let server = servers.find(s => s.transport === 'stdio' && s.command === transitExample.command &&
+        s.args.join(' ') === transitExample.args)
+      if (!server) {
+        server = await api.post<McpServer>('/mcp/servers', {
+          ...transitExample, transport: 'stdio', args: transitExample.args.split(' '), enabled: true,
+        })
+      }
+      if (!server.enabled) await api.patch(`/mcp/servers/${server.id}`, { enabled: true })
+      const synced = await api.post<McpServer>(`/mcp/servers/${server.id}/sync`)
+      const tool = synced.tools.find(t => t.name === 'get_in_transit')
+      if (!tool) throw new Error('服务未返回 get_in_transit，请检查本地脚本。')
+      await load()
+      if (!tool.enabled) {
+        setNotice('本地服务已连接。请先启用 get_in_transit 工具。')
+        return
+      }
+      openCall(synced, tool)
+      setNotice('已连接本地服务。下方已填入 HX-1001，点击「执行」查询本地订单。')
+    } catch (err) {
+      await load()
+      setError((err as Error).message)
+    } finally {
+      setConnecting(false)
+    }
+  }
 
   const load = useCallback(async () => {
     setLoading(true)
@@ -205,7 +239,7 @@ export default function McpPage() {
 
   function openCall(server: McpServer, tool: McpTool) {
     setCallTarget({ serverId: server.id, tool })
-    setCallArgs('{}')
+    setCallArgs(tool.name === 'get_in_transit' ? JSON.stringify({ sku: 'HX-1001' }, null, 2) : '{}')
     setCallResult(null)
     setError(null)
   }
@@ -227,12 +261,17 @@ export default function McpPage() {
     setCalling(true)
     setCallResult(null)
     try {
-      const result = await api.post<{ ok: boolean; duration_ms: number; result: unknown }>(
+      const result = await api.post<McpCallResult>(
         `/mcp/servers/${callTarget.serverId}/tools/${encodeURIComponent(callTarget.tool.name)}/call`,
         { arguments: args },
       )
+      const server = servers.find(s => s.id === callTarget.serverId)
+      const isLocal = import.meta.env.MODE !== 'preview' && server?.transport === 'stdio' &&
+        server.command === transitExample.command && server.args.join(' ') === transitExample.args &&
+        callTarget.tool.name === 'get_in_transit'
       setCallResult({
-        ok: true,
+        ok: result.ok,
+        orders: isLocal ? formatOrders(result) : undefined,
         text: `${result.duration_ms} ms\n${JSON.stringify(result.result, null, 2)}`,
       })
     } catch (err) {
@@ -262,6 +301,17 @@ export default function McpPage() {
         }
       />
 
+      {import.meta.env.MODE !== 'preview' && (
+        <section className="panel flex flex-wrap items-center justify-between gap-4 p-5">
+          <div>
+            <h2 className="text-sm text-parchment">本地工具 · 华东仓在途订单</h2>
+            <p className="mt-2 text-xs text-slateblue">get_in_transit 按商品编码读取本机 transit_orders.csv，无需模型或 API Key。</p>
+          </div>
+          <button className="btn-primary" onClick={connectLocal} disabled={connecting || loading || saving || calling}>
+            <Plug size={15} /> {connecting ? '正在连接…' : '连接本地工具'}
+          </button>
+        </section>
+      )}
       {error && (
         <p className="rounded border border-vermilion/30 bg-vermilion/10 px-3 py-2 text-xs text-vermilion">
           {error}
@@ -278,6 +328,12 @@ export default function McpPage() {
           <p className="text-sm text-parchment">
             {form.id === null ? '新建 MCP Server' : `编辑「${form.name}」`}
           </p>
+          {form.id === null && (
+            <button type="button" className="btn-ghost mt-3 text-xs"
+              onClick={() => setForm({ ...emptyForm, ...transitExample, transport: 'stdio' })}>
+              填入示例 · 查询在途订单
+            </button>
+          )}
           <div className="mt-4 grid gap-4 md:grid-cols-2">
             <div>
               <label className="label" htmlFor="mcp-name">
@@ -492,7 +548,7 @@ export default function McpPage() {
                                   type="button"
                                   className="btn-ghost px-2 py-1 text-[11px]"
                                   onClick={() => openCall(server, tool)}
-                                  disabled={!server.enabled || !tool.enabled}
+                                  disabled={calling || !server.enabled || !tool.enabled}
                                 >
                                   <Play size={12} /> 调用
                                 </button>
@@ -509,7 +565,8 @@ export default function McpPage() {
                                   rows={3}
                                   className="field resize-none font-mono text-xs"
                                   value={callArgs}
-                                  onChange={(event) => setCallArgs(event.target.value)}
+                                  disabled={calling}
+                                  onChange={(event) => { setCallArgs(event.target.value); setCallResult(null) }}
                                 />
                                 <div className="mt-2 flex items-center justify-end gap-2">
                                   <button
@@ -536,7 +593,15 @@ export default function McpPage() {
                                     执行
                                   </button>
                                 </div>
+                                {callResult?.orders && (
+                                  <div className="mt-3 rounded border border-jade/30 bg-jade/5 p-3 text-sm">
+                                    <p className="whitespace-pre-wrap break-words leading-6 text-parchment">{callResult.orders}</p>
+                                    <SaveMemory title={callResult.orders.split('\n')[0]} content={callResult.orders} tag="订单" />
+                                  </div>
+                                )}
                                 {callResult && (
+                                  <details open={!callResult.orders}>
+                                  <summary className="mt-2 cursor-pointer text-xs text-slateblue">{callResult.ok ? '调用详情' : '调用失败'}</summary>
                                   <pre
                                     className={clsx(
                                       'mt-2 max-h-56 overflow-auto whitespace-pre-wrap rounded px-2.5 py-2 font-mono text-[10px] leading-5',
@@ -547,6 +612,7 @@ export default function McpPage() {
                                   >
                                     {callResult.text}
                                   </pre>
+                                  </details>
                                 )}
                               </div>
                             )}

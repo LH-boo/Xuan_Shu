@@ -1,3 +1,5 @@
+import asyncio
+import sys
 import time
 
 from fastapi import HTTPException, status
@@ -19,10 +21,22 @@ from app.services.mcp_client import build_mcp_client
 async def _request(server: McpServer, method: str, params: dict) -> dict:
     """按传输方式建立一次客户端会话并执行 JSON-RPC 请求。"""
     client = build_mcp_client(server.transport, server.url, server.command, server.args)
-    try:
-        return await client.request(method, params)
-    finally:
-        await client.aclose()
+
+    async def exchange():
+        try:
+            return await client.request(method, params)
+        finally:
+            await client.aclose()
+
+    # Windows 上 uvicorn 的重载模式可能使用不支持子进程的 Selector 循环。
+    if (sys.platform == "win32" and server.transport == "stdio"
+            and isinstance(asyncio.get_running_loop(), asyncio.SelectorEventLoop)):
+        def run_stdio():
+            with asyncio.Runner(loop_factory=asyncio.ProactorEventLoop) as runner:
+                return runner.run(exchange())
+
+        return await asyncio.to_thread(run_stdio)
+    return await exchange()
 
 
 class McpService:
@@ -101,26 +115,29 @@ class McpService:
         server = await self.get_or_404(user, server_id)
         try:
             result = await _request(server, "tools/list", {})
+            items = result.get("tools")
+            if not isinstance(items, list) or any(
+                not isinstance(item, dict) or not isinstance(item.get("name"), str)
+                or not item["name"].strip() or len(item["name"]) > 200 for item in items
+            ) or len({item["name"] for item in items}) != len(items):
+                raise ValueError("服务未返回有效的工具列表，已保留原有绑定")
         except Exception as exc:  # noqa: BLE001  网络与协议错误统一记录
             server.status = "error"
-            server.last_error = str(exc)[:1000]
+            server.last_error = (str(exc) or type(exc).__name__)[:1000]
             await self.servers.save(server)
             raise HTTPException(
-                status.HTTP_502_BAD_GATEWAY, f"连接 MCP Server 失败：{exc}"
+                status.HTTP_502_BAD_GATEWAY, f"连接 MCP Server 失败：{server.last_error}"
             )
 
-        raw_tools = result.get("tools")
-        tools = raw_tools if isinstance(raw_tools, list) else []
         new_tools = [
             McpTool(
-                name=str(item.get("name", ""))[:200],
+                name=item["name"],
                 description=str(item.get("description", ""))[:1000],
                 input_schema=item.get("inputSchema")
                 if isinstance(item.get("inputSchema"), dict)
                 else None,
             )
-            for item in tools
-            if isinstance(item, dict) and item.get("name")
+            for item in items
         ]
         server.status = "connected"
         server.last_error = ""
@@ -166,8 +183,13 @@ class McpService:
                 "tools/call",
                 {"name": tool.name, "arguments": payload.arguments},
             )
+            if not result:
+                error = "MCP 服务未返回调用结果"
+            elif result.get("isError"):
+                error = next((str(part["text"])[:1000] for part in result.get("content", [])
+                              if isinstance(part, dict) and part.get("text")), "MCP 工具执行失败")
         except Exception as exc:  # noqa: BLE001
-            error = str(exc)[:1000]
+            error = (str(exc) or type(exc).__name__)[:1000]
 
         duration_ms = int((time.monotonic() - started) * 1000)
         await self.servers.add_log(

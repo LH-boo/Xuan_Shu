@@ -8,6 +8,7 @@ import { EmptyState } from '@/components/EmptyState'
 import { PageHeader } from '@/components/PageHeader'
 import { StatusPill } from '@/components/StatusPill'
 import type { Agent, Task, TaskEvent } from '@/types'
+import { LocalContext, SaveMemory } from '@/components/LocalContext'
 
 const STATUS_META: Record<string, { label: string; tone: 'jade' | 'gold' | 'vermilion' | 'neutral' }> = {
   pending: { label: '待执行', tone: 'neutral' },
@@ -75,7 +76,7 @@ async function streamTaskEvents(taskId: number, callbacks: StreamCallbacks, sign
     } catch {
       return
     }
-    if (name === 'error') {
+    if (name === 'error' && !payload.id) {
       callbacks.onError(String(payload.detail ?? '任务执行失败'))
       return
     }
@@ -122,6 +123,7 @@ export default function TasksPage() {
   const [events, setEvents] = useState<TaskEvent[]>([])
   const [eventStreaming, setEventStreaming] = useState(false)
   const abortRef = useRef<AbortController | null>(null)
+  const selection = useRef(0)
 
   const load = useCallback(async () => {
     setLoading(true)
@@ -142,7 +144,7 @@ export default function TasksPage() {
 
   useEffect(() => {
     void load()
-    return () => abortRef.current?.abort()
+    return () => { selection.current++; abortRef.current?.abort() }
   }, [load])
 
   function stopStream() {
@@ -160,6 +162,7 @@ export default function TasksPage() {
       taskId,
       {
         onEvent: (type, data) => {
+          if (controller.signal.aborted) return
           if (type === 'done') {
             setSelectedTask((prev) =>
               prev
@@ -172,7 +175,11 @@ export default function TasksPage() {
                 : prev,
             )
             setEventStreaming(false)
-            void load()
+            void api.get<Task>(`/tasks/${taskId}`).then(task => {
+              if (controller.signal.aborted) return
+              setSelectedTask(task)
+              setTasks(prev => prev.map(t => t.id === task.id ? task : t))
+            }).catch(err => { if (!controller.signal.aborted) setError(err.message) })
             return
           }
           setEvents((prev) => [
@@ -199,19 +206,23 @@ export default function TasksPage() {
       .finally(() => {
         if (abortRef.current === controller) setEventStreaming(false)
       })
-  }, [load])
+  }, [])
 
   async function openTask(taskId: number) {
-    if (selectedId === taskId) return
+    if (selectedId === taskId && eventStreaming) return
+    const current = ++selection.current
     stopStream()
     setSelectedId(taskId)
+    setSelectedTask(null)
     setEvents([])
     setError(null)
     try {
       const task = await api.get<Task>(`/tasks/${taskId}`)
+      if (current !== selection.current) return
       setSelectedTask(task)
-      if (import.meta.env.MODE === 'preview' || task.status === 'pending' || task.status === 'running') startStream(taskId)
+      startStream(taskId)
     } catch (err) {
+      if (current !== selection.current) return
       setSelectedTask(null)
       setError((err as Error).message)
     }
@@ -237,6 +248,7 @@ export default function TasksPage() {
       setForm(emptyForm)
       setShowForm(false)
       await load()
+      selection.current++
       setSelectedId(task.id)
       setSelectedTask(task)
       setEvents([])
@@ -346,6 +358,11 @@ export default function TasksPage() {
             <label className="label" htmlFor="task-input">
               任务内容
             </label>
+            <div className="mb-2 flex flex-wrap gap-2">
+              <LocalContext disabled={creating} insert={text => setForm(prev => ({
+                ...prev, input: [prev.input.trimEnd(), text].filter(Boolean).join('\n') + '\n',
+              }))} />
+            </div>
             <textarea
               id="task-input"
               rows={3}
@@ -484,6 +501,7 @@ export default function TasksPage() {
                       <p className="mt-1 whitespace-pre-wrap text-parchment/90">
                         {selectedTask.result}
                       </p>
+                      <SaveMemory key={selectedTask.id} title={selectedTask.title || '任务结果'} content={selectedTask.result} tag="任务" />
                     </div>
                   )}
 
@@ -506,7 +524,18 @@ export default function TasksPage() {
                     </div>
                   </div>
 
-                  <div className="flex justify-end border-t border-subtle pt-3">
+                  <div className="flex flex-wrap justify-end gap-2 border-t border-subtle pt-3">
+                    {!showForm && (
+                      <button type="button" className="btn-ghost px-2.5 py-1.5 text-xs" onClick={() => {
+                        setForm({
+                          title: selectedTask.title,
+                          agentId: agents.some(a => a.id === selectedTask.agent_id) ? String(selectedTask.agent_id) : '',
+                          input: selectedTask.input,
+                        })
+                        setShowForm(true)
+                        requestAnimationFrame(() => document.getElementById('task-input')?.focus())
+                      }}>复制为新任务</button>
+                    )}
                     <button
                       type="button"
                       className="btn-ghost px-2.5 py-1.5 text-xs hover:border-vermilion/40 hover:text-vermilion"

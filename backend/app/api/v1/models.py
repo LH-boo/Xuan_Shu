@@ -184,5 +184,5 @@ async def test_connectivity(
 
 @router.get("/available", response_model=list[ModelOut])
 async def list_available_models(db: AsyncSession = Depends(get_db)) -> list[ModelOut]:
-    models = await ProviderRepository(db).list_models()
-    return [ModelOut.model_validate(m) for m in models if m.enabled]
+    providers = await ProviderRepository(db).list_all()
+    return [ModelOut.model_validate(m) for p in providers if p.enabled for m in p.models if m.enabled]

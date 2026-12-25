@@ -8,6 +8,7 @@ export interface User {
 }
 
 export interface Conversation {
+  pinned?: boolean
   id: number
   title: string
   model_id: number | null

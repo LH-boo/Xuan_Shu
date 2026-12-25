@@ -14,7 +14,7 @@ export interface StreamCallbacks {
 export interface StreamChatBody {
   conversation_id?: number
   model_id?: number
-  agent_id?: number
+  agent_id?: number | null
   content: string
 }
 
@@ -52,6 +52,7 @@ export async function streamChat(
 
   const reader = response.body.getReader()
   const decoder = new TextDecoder()
+  let finished = false
   let buffer = ''
   let eventName = 'message'
   let dataLines: string[] = []
@@ -79,8 +80,10 @@ export async function streamChat(
     } else if (name === 'delta') {
       callbacks.onDelta?.(payload as { content: string })
     } else if (name === 'done') {
+      finished = true
       callbacks.onDone?.(payload as { message_id: number })
     } else if (name === 'error') {
+      finished = true
       callbacks.onError?.(String(payload.detail ?? '模型调用失败'))
     }
   }
@@ -105,4 +108,5 @@ export async function streamChat(
     }
   }
   if (buffer.trim()) consume(buffer)
+  if (!finished) throw new ApiError(0, '对话连接提前中断，请重新打开会话查看已保存内容。')
 }

@@ -1,5 +1,7 @@
 import asyncio
 import json
+import sys
+from pathlib import Path
 
 import httpx
 
@@ -202,5 +204,8 @@ def build_mcp_client(
     transport: str, url: str, command: str, args: list[str] | None
 ) -> HttpMcpClient | StdioMcpClient:
     if transport == "stdio":
+        if command == "python" and args == ["-m", "app.transit_example"]:
+            script = Path(__file__).resolve().parents[1] / "transit_example.py"
+            return StdioMcpClient(sys.executable, [str(script)])
         return StdioMcpClient(command, list(args or []))
     return HttpMcpClient(url)

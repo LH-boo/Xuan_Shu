@@ -28,6 +28,8 @@ def _upgrade_sqlite_schema(conn: Connection) -> None:
 
     if "conversations" in tables:
         columns = {column["name"] for column in inspector.get_columns("conversations")}
+        if "pinned" not in columns:
+            conn.execute(text("ALTER TABLE conversations ADD COLUMN pinned BOOLEAN NOT NULL DEFAULT 0"))
         if "agent_id" not in columns:
             conn.execute(
                 text(

@@ -6,6 +6,7 @@ import { api } from '@/api/client'
 import { EmptyState } from '@/components/EmptyState'
 import { PageHeader } from '@/components/PageHeader'
 import type { MemoryEntry } from '@/types'
+import { handover } from '@/examples'
 
 interface MemoryFormValues {
   title: string
@@ -130,6 +131,27 @@ export default function MemoryPage() {
         }
       />
 
+      {import.meta.env.MODE !== 'preview' && !showForm && !appliedKeyword && !loading &&
+        !entries.some(entry => entry.title === handover.title) && (
+        <section className="panel flex flex-wrap items-center justify-between gap-4 p-5">
+          <div>
+            <h2 className="text-sm text-parchment">{handover.title} · 记忆示例</h2>
+            <p className="mt-2 text-sm leading-6 text-slateblue">{handover.content}</p>
+            <p className="mt-2 text-xs text-jade-soft">{handover.tags.join(' · ')}</p>
+          </div>
+          <button className="btn-primary" disabled={saving} onClick={async () => {
+            setSaving(true)
+            try {
+              await api.post<MemoryEntry>('/memory', handover)
+              await load('')
+            } catch (err) {
+              setError((err as Error).message)
+            } finally {
+              setSaving(false)
+            }
+          }}>{saving ? '保存中…' : '保存到我的记忆'}</button>
+        </section>
+      )}
       {error && (
         <p className="rounded border border-vermilion/30 bg-vermilion/10 px-3 py-2 text-xs text-vermilion">
           {error}
@@ -174,6 +196,12 @@ export default function MemoryPage() {
       {showForm && (
         <div className="panel px-5 py-4">
           <p className="text-sm text-parchment">{editingId === null ? '新建记忆' : '编辑记忆'}</p>
+          {editingId === null && (
+            <button type="button" className="btn-ghost mt-3 text-xs"
+              onClick={() => setForm({ ...handover, tags: handover.tags.join('，') })}>
+              填入示例 · 华东仓交接偏好
+            </button>
+          )}
           <div className="mt-4 grid gap-4 md:grid-cols-2">
             <div>
               <label className="label" htmlFor="memory-title">
@@ -249,7 +277,7 @@ export default function MemoryPage() {
           description={
             appliedKeyword
               ? '换个关键词再试，或清除检索条件查看全部记忆。'
-              : '把需要长期保留的偏好、事实与结论写进来，后续对话与任务可复用。'
+              : '保存一条偏好或工作规则，即可在对话输入框中引用。'
           }
           action={
             !appliedKeyword ? (

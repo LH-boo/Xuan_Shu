@@ -14,6 +14,7 @@ class ConversationOut(BaseModel):
 
     id: int
     title: str
+    pinned: bool
     model_id: int | None
     agent_id: int | None
     created_at: datetime
@@ -21,12 +22,13 @@ class ConversationOut(BaseModel):
 
 
 class ConversationUpdate(BaseModel):
-    title: str = Field(min_length=1, max_length=255)
+    title: str | None = Field(default=None, min_length=1, max_length=255)
+    pinned: bool | None = None
 
     @field_validator("title")
     @classmethod
-    def _strip_title(cls, value: str) -> str:
-        value = value.strip()
+    def _strip_title(cls, value: str | None) -> str:
+        value = (value or "").strip()
         if not value:
             raise ValueError("会话标题不能为空")
         return value

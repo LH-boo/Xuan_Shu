@@ -1,12 +1,19 @@
 from datetime import datetime
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 
 class TaskCreate(BaseModel):
     agent_id: int
     input: str = Field(min_length=1, max_length=32000)
     title: str = Field(default="", max_length=100)
+
+    @field_validator("input")
+    @classmethod
+    def validate_input(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("任务内容不能为空")
+        return value
 
 
 class TaskOut(BaseModel):

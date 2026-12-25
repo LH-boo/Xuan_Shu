@@ -2,20 +2,21 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import {
   BrainCircuit,
-  ChevronDown,
+  History,
   ListChecks,
   Plug,
   Plus,
   SendHorizonal,
   Sparkles,
-  Trash2,
 } from 'lucide-react'
 import clsx from 'clsx'
 
 import { api } from '@/api/client'
+import { ConversationHistory } from '@/components/ConversationHistory'
 import { UsagePanel } from '@/components/UsagePanel'
 import { streamChat } from '@/api/chat'
 import type { Agent, ChatMessage, Conversation, ModelInfo, Skill } from '@/types'
+import { LocalContext, SaveMemory } from '@/components/LocalContext'
 
 // 水墨山水底图，仅作氛围层，上方叠加深色渐变保证文字可读
 const BACKDROP =
@@ -37,20 +38,30 @@ export default function ChatPage() {
   const [agentId, setAgentId] = useState<string>('')
   const [draft, setDraft] = useState('')
 
-  const [conversations, setConversations] = useState<Conversation[]>([])
+  const [activeTitle, setActiveTitle] = useState('')
+  const [revision, setRevision] = useState(0)
+  const [older, setOlder] = useState(false)
+  const [paging, setPaging] = useState(false)
+  const scrollBox = useRef<HTMLDivElement>(null)
+  const previousHeight = useRef<number | null>(null)
   const [activeId, setActiveId] = useState<number | null>(null)
   const [messages, setMessages] = useState<ChatMessage[]>([])
   const [summary, setSummary] = useState('')
   const [streaming, setStreaming] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const [menuOpen, setMenuOpen] = useState(false)
+  const [menuOpen, setMenuOpen] = useState(() => window.innerWidth >= 1280)
   const bottomRef = useRef<HTMLDivElement>(null)
+  const loadingId = useRef(0)
+  const [opening, setOpening] = useState(false)
+  const drafts = useRef(new Map<number | null, string>())
+  const stream = useRef<AbortController | null>(null)
+  useEffect(() => () => { stream.current?.abort() }, [])
 
   useEffect(() => {
     void Promise.allSettled([
       api.get<ModelInfo[]>('/models/available').then((data) => {
         setModels(data)
-        if (data.length > 0) setModelId(String(data[0].id))
+        if (data.length > 0) setModelId(prev => prev || String(data[0].id))
       }),
       api.get<Agent[]>('/agents').then(setAgents),
       api.get<Skill[]>('/skills').then(setSkills),
@@ -58,10 +69,19 @@ export default function ChatPage() {
   }, [])
 
   useEffect(() => {
-    void refreshConversations()
+    const escape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && !document.querySelector('dialog[open]')) setMenuOpen(false)
+    }
+    window.addEventListener('keydown', escape)
+    return () => window.removeEventListener('keydown', escape)
   }, [])
 
   useEffect(() => {
+    if (previousHeight.current !== null && scrollBox.current) {
+      scrollBox.current.scrollTop = scrollBox.current.scrollHeight - previousHeight.current
+      previousHeight.current = null
+      return
+    }
     bottomRef.current?.scrollIntoView({ block: 'end' })
   }, [messages, streaming])
 
@@ -79,33 +99,56 @@ export default function ChatPage() {
     () => (selectedAgent ? skills.filter((s) => selectedAgent.skill_ids.includes(s.id)) : []),
     [skills, selectedAgent],
   )
-  // 有可用模型，或所选 Agent 自带模型时才能发起对话
-  const canChat = models.length > 0 || Boolean(boundModelId)
-  const activeConversation = conversations.find((item) => item.id === activeId)
-
-  async function refreshConversations() {
+  const agentUnavailable = Boolean(agentId && !selectedAgent?.enabled)
+  const canChat = Boolean(current && !agentUnavailable)
+  const setupLink = agentUnavailable || (boundModelId && !current) ? '/agents' : '/models'
+  const setupHint = agentUnavailable ? 'Agent 已停用或不存在，请切换执行体'
+    : boundModelId && !current ? '绑定模型不可用，请修改 Agent 配置'
+    : models.length ? '原模型不可用，请重新选择模型' : '尚未配置可用模型，前往模型广场'
+  async function loadEarlier() {
+    const box = scrollBox.current
+    if (!box || !activeId || !messages.length || paging) return
+    const ticket = loadingId.current
+    setPaging(true)
     try {
-      const data = await api.get<Conversation[]>('/chat/conversations')
-      setConversations(data)
-    } catch {
-      // 未登录或后端未就绪时保持空列表，不打断输入
-    }
+      const page = await api.get<ChatMessage[]>(`/chat/conversations/${activeId}/messages?before=${messages[0].id}`)
+      if (ticket !== loadingId.current) return
+      setOlder(page.length === 200)
+      if (page.length) {
+        previousHeight.current = box.scrollHeight - box.scrollTop
+        setMessages(prev => [...page, ...prev])
+      }
+    } catch (err) {
+      if (ticket === loadingId.current) setError((err as Error).message)
+    } finally { setPaging(false) }
   }
 
-  async function openConversation(id: number) {
+  async function openConversation(conversation: Conversation) {
     if (streaming) return
-    setMenuOpen(false)
+    const id = conversation.id
+    setActiveTitle(conversation.title)
+    if (window.innerWidth < 1280) setMenuOpen(false)
+    const ticket = ++loadingId.current
+    setOpening(true)
+    drafts.current.set(activeId, draft)
+    setDraft(drafts.current.get(id) ?? '')
+    setMessages([])
     setError(null)
     setSummary(''); setActiveId(id)
-    const conversation = conversations.find((item) => item.id === id)
+    setOlder(false)
     setAgentId(conversation?.agent_id ? String(conversation.agent_id) : '')
     if (conversation?.model_id) setModelId(String(conversation.model_id))
     try {
       const data = await api.get<ChatMessage[]>(`/chat/conversations/${id}/messages`)
+      if (ticket !== loadingId.current) return
+      setOlder(data.length === 200)
       setMessages(data)
     } catch (err) {
+      if (ticket !== loadingId.current) return
       setSummary(''); setMessages([])
       setError((err as Error).message)
+    } finally {
+      if (ticket === loadingId.current) setOpening(false)
     }
   }
 
@@ -117,31 +160,52 @@ export default function ChatPage() {
 
   function newConversation() {
     if (streaming) return
-    setMenuOpen(false)
+    loadingId.current++
+    setOpening(false)
+    drafts.current.set(activeId, draft)
+    setDraft(drafts.current.get(null) ?? '')
+    if (window.innerWidth < 1280) setMenuOpen(false)
+    setActiveTitle('')
+    setOlder(false)
     setActiveId(null)
     setAgentId('')
     setSummary(''); setMessages([])
     setError(null)
   }
 
-  async function removeConversation(id: number, event: React.MouseEvent) {
-    event.stopPropagation()
+  async function removeConversation(id: number) {
     if (streaming) return
+    if (!window.confirm('删除此会话和全部消息？此操作无法撤销。')) return
     try {
       await api.delete<void>(`/chat/conversations/${id}`)
-      setConversations((prev) => prev.filter((item) => item.id !== id))
+      drafts.current.delete(id)
+      setRevision(v => v + 1)
       if (activeId === id) {
+        loadingId.current++
+        setOpening(false)
+        setActiveTitle('')
+        setOlder(false)
+        setDraft(drafts.current.get(null) ?? '')
+        setAgentId('')
         setActiveId(null)
         setSummary(''); setMessages([])
       }
     } catch (err) {
-      setError((err as Error).message)
+      throw err
     }
   }
 
   async function send() {
     const content = draft.trim()
-    if (!content || !canChat || streaming) return
+    if (!content || !canChat || streaming || opening) return
+    if (content.length > 32000) {
+      setError('单条消息最多 32000 个字符，请缩短后发送。')
+      return
+    }
+    const controller = new AbortController()
+    stream.current = controller
+    let accepted = false
+    drafts.current.delete(activeId)
 
     setDraft('')
     setError(null)
@@ -162,11 +226,11 @@ export default function ChatPage() {
         {
           conversation_id: activeId ?? undefined,
           model_id: effectiveModelId ? Number(effectiveModelId) : undefined,
-          agent_id: agentId ? Number(agentId) : undefined,
+          agent_id: agentId ? Number(agentId) : null,
           content,
         },
         {
-          onMeta: ({ conversation_id }) => setActiveId(conversation_id),
+          onMeta: ({ conversation_id }) => { accepted = true; if (!activeId) setActiveTitle(content.split('\n')[0].slice(0, 30)); setActiveId(conversation_id) },
           onUsage: usage => setMessages(prev => prev.map(item =>
             item.id === assistantTemp ? { ...item, token_usage: usage } : item)),
           onCompression: value => setSummary(
@@ -182,23 +246,35 @@ export default function ChatPage() {
             setError(detail)
           },
         },
+        controller.signal,
       )
     } catch (err) {
-      if ((err as Error).name !== 'AbortError') {
-        failed = true
-        setError((err as Error).message)
-      }
+      failed = true
+      setError(controller.signal.aborted ? '已停止接收，未完成的回复可能不会保存。' : (err as Error).message)
     } finally {
+      stream.current = null
       if (failed) {
-        setMessages((prev) => prev.filter((item) => !(item.id === assistantTemp && !item.content)))
+        if (!accepted) setDraft(prev => [content, prev].filter(Boolean).join('\n'))
+        setMessages(prev => prev.filter(item => (accepted || item.id !== userTemp) &&
+          !(item.id === assistantTemp && !item.content)))
       }
       setStreaming(false)
-      void refreshConversations()
+      setRevision(v => v + 1)
     }
   }
 
   return (
-    <div className="relative flex h-full flex-col overflow-hidden bg-ink-950">
+    <div className="relative flex h-full overflow-hidden bg-ink-950">
+      {menuOpen && <>
+        <button aria-label="关闭历史面板" className="absolute inset-0 z-30 bg-black/50 xl:hidden" onClick={() => setMenuOpen(false)} />
+        <ConversationHistory active={activeId} revision={revision} busy={streaming}
+          close={() => setMenuOpen(false)} create={newConversation} select={openConversation} remove={removeConversation}
+          changed={item => {
+            if (item.id === activeId) setActiveTitle(item.title)
+            setRevision(v => v + 1)
+          }} />
+      </>}
+      <div className="relative flex min-w-0 flex-1 flex-col overflow-hidden">
       {/* 背景：水墨山水 + 渐变压暗 + 云纹氛围 */}
       <div className="pointer-events-none absolute inset-0">
         {import.meta.env.MODE !== 'preview' && <img src={BACKDROP} alt="" className="h-full w-full object-cover opacity-30" />}
@@ -208,66 +284,13 @@ export default function ChatPage() {
 
       {/* 顶部条：会话切换 + 右侧功能胶囊 */}
       <header className="relative z-20 flex h-11 shrink-0 items-center justify-between px-4">
-        <div className="relative flex items-center gap-2">
-          <button
-            type="button"
-            disabled={streaming}
-            onClick={() => setMenuOpen((open) => !open)}
-            className="inline-flex items-center gap-2 rounded-md border border-white/10 bg-ink-900/60 px-2.5 py-1 font-mono text-[11px] text-parchment/90 backdrop-blur transition-colors hover:border-jade/30"
-          >
-            <span className="h-1.5 w-1.5 rounded-full bg-pine" />
-            <span className="max-w-[180px] truncate">{activeConversation?.title ?? '新会话'}</span>
-            <ChevronDown
-              size={12}
-              className={clsx('text-slateblue/40 transition-transform', menuOpen && 'rotate-180')}
-            />
-          </button>
-
-          {menuOpen && (
-            <div className="absolute left-0 top-9 z-30 w-72 overflow-hidden rounded-lg border border-white/10 bg-ink-900/95 shadow-[0_20px_60px_-20px_rgba(0,0,0,0.9)] backdrop-blur">
-              <button
-                type="button"
-                onClick={newConversation}
-                className="flex w-full items-center gap-2 border-b border-white/5 px-3 py-2 text-[12px] text-jade-soft transition-colors hover:bg-ink-800/80"
-              >
-                <Plus size={13} strokeWidth={1.8} /> 新建会话
-              </button>
-              <div className="max-h-64 overflow-y-auto py-1">
-                {conversations.length === 0 ? (
-                  <p className="px-3 py-4 text-center text-[11px] text-slateblue/40">暂无会话记录</p>
-                ) : (
-                  conversations.map((item) => (
-                    <div
-                      key={item.id}
-                      className={clsx(
-                        'group flex items-center gap-1 px-1',
-                        item.id === activeId && 'bg-jade/10',
-                      )}
-                    >
-                      <button
-                        type="button"
-                        onClick={() => void openConversation(item.id)}
-                        className="flex-1 truncate px-2 py-1.5 text-left text-[12px] text-slateblue/80 transition-colors hover:text-parchment"
-                      >
-                        {item.title}
-                      </button>
-                      <button
-                        type="button"
-                        title="删除会话"
-                        onClick={(event) => void removeConversation(item.id, event)}
-                        className="rounded p-1 text-slateblue/30 opacity-0 transition-opacity hover:text-vermilion group-hover:opacity-100"
-                      >
-                        <Trash2 size={12} strokeWidth={1.6} />
-                      </button>
-                    </div>
-                  ))
-                )}
-              </div>
-            </div>
-          )}
+        <div className="flex min-w-0 items-center gap-2">
+          <button type="button" aria-expanded={menuOpen} onClick={() => setMenuOpen(v => !v)}
+            className="btn-ghost shrink-0 px-2 py-1 text-xs text-jade-soft"><History size={15}/>会话记录</button>
+          <button title="新建会话" disabled={streaming} className="shrink-0 p-1 text-jade-soft" onClick={newConversation}><Plus size={17}/></button>
+          <span className="truncate text-xs text-parchment">{activeTitle || '新会话'}</span>
         </div>
-
-        <div className="hidden items-center gap-1.5 md:flex">
+        <div className="hidden shrink-0 items-center gap-1.5 lg:flex">
           {[
             { to: '/skills', label: 'Skills', icon: Sparkles },
             { to: '/mcp', label: 'MCP 工具', icon: Plug },
@@ -288,7 +311,7 @@ export default function ChatPage() {
 
       {/* 主区：空状态或消息流 */}
       <div className="relative z-10 flex min-h-0 flex-1 flex-col">
-        {messages.length === 0 ? (
+        {opening ? <p role="status" className="m-auto text-sm text-slateblue">正在读取会话…</p> : messages.length === 0 ? (
           <div className="flex flex-1 flex-col items-center justify-center px-6">
             <div className="relative mb-6 flex h-16 w-16 items-center justify-center rounded-2xl border border-white/10 bg-ink-900/60 backdrop-blur-sm">
               <span className="font-serif text-2xl text-gold/90">玄</span>
@@ -302,23 +325,36 @@ export default function ChatPage() {
               枢
             </div>
             {import.meta.env.MODE === 'preview' && canChat && (
-              <button className="btn-ghost mt-4 text-xs" onClick={() => {
-                if (agents.some(a => a.id === 1 && a.enabled)) setAgentId('1')
-                setDraft('查询 HX-1001 的可用库存，建议补货多少？')
-              }}>试试查询 HX-1001 库存</button>
+              <div className="mt-4 flex flex-wrap justify-center gap-2">
+                {agents.some(a => a.id === 1 && a.enabled) && (
+                  <button className="btn-ghost text-xs" onClick={() => {
+                    chooseAgent('1')
+                    setDraft('查询 HX-1001 的可用库存，建议补货多少？')
+                  }}>试试查询 HX-1001 库存</button>
+                )}
+                {agents.some(a => a.id === 2 && a.enabled) && (
+                  <button className="btn-ghost text-xs" onClick={() => {
+                    chooseAgent('2')
+                    setDraft('查询 HX-1001 的在途订单，按我的交接偏好整理待办。')
+                  }}>在途交接 · MCP 与记忆</button>
+                )}
+              </div>
             )}
             {!canChat && (
               <Link
-                to="/models"
+                to={setupLink}
                 className="mt-6 rounded-full border border-gold/30 bg-gold/10 px-3 py-1 text-[11px] text-gold-soft hover:border-gold/50"
               >
-                尚未配置可用模型，前往模型广场添加服务商
+                {setupHint}
               </Link>
             )}
           </div>
         ) : (
-          <div className="min-h-0 flex-1 overflow-y-auto">
+          <div ref={scrollBox} className="min-h-0 flex-1 overflow-y-auto">
             <div className="mx-auto w-full max-w-3xl space-y-6 px-6 py-6">
+              {older && <button disabled={paging || streaming} onClick={loadEarlier} className="btn-ghost w-full text-xs">
+                {paging ? '读取中…' : '查看更早的消息'}
+              </button>}
               {messages.map((message, index) => {
                 const isLast = index === messages.length - 1
                 const writing = streaming && isLast && message.role === 'assistant'
@@ -346,6 +382,9 @@ export default function ChatPage() {
                           <span className="ml-0.5 inline-block h-3.5 w-1.5 animate-pulse bg-jade/70 align-middle" />
                         )}
                       </p>
+                      {!writing && message.role === 'assistant' && (
+                        <SaveMemory title={message.content.slice(0, 36)} content={message.content} tag="对话" />
+                      )}
                     </div>
                   </div>
                 )
@@ -372,10 +411,12 @@ export default function ChatPage() {
             <span className="text-[11px] text-slateblue/50">执行体</span>
             <select
               value={agentId}
+              disabled={streaming || opening}
               onChange={(event) => chooseAgent(event.target.value)}
               className="rounded-md border border-white/10 bg-ink-900/80 px-2 py-1 text-[11px] text-parchment focus:border-jade/40 focus:outline-none"
             >
               <option value="">直连模型</option>
+              {agentId && !selectedAgent && <option disabled value={agentId}>原 Agent 不可用</option>}
               {agents.map((agent) => (
                 <option key={agent.id} value={agent.id} disabled={!agent.enabled}>
                   {agent.name}
@@ -383,6 +424,7 @@ export default function ChatPage() {
                 </option>
               ))}
             </select>
+            <LocalContext disabled={streaming} insert={text => setDraft(prev => [prev.trimEnd(), text].filter(Boolean).join('\n') + '\n')} />
             {selectedAgent ? (
               <span className="truncate text-[11px] text-slateblue/60">
                 技能：
@@ -404,7 +446,7 @@ export default function ChatPage() {
             <select
               value={effectiveModelId}
               onChange={(event) => setModelId(event.target.value)}
-              disabled={Boolean(boundModelId) || models.length === 0}
+              disabled={streaming || opening || Boolean(boundModelId) || models.length === 0}
               className="rounded-md border border-white/10 bg-ink-900/80 px-2 py-1 text-[11px] text-parchment focus:border-jade/40 focus:outline-none disabled:cursor-not-allowed disabled:text-slateblue/60"
             >
               {models.map((item) => (
@@ -422,8 +464,8 @@ export default function ChatPage() {
               </span>
             )}
             {!canChat && (
-              <Link to="/models" className="text-[11px] text-gold-soft hover:text-gold">
-                尚未配置可用模型，前往模型广场
+              <Link to={setupLink} className="text-[11px] text-gold-soft hover:text-gold">
+                {setupHint}
               </Link>
             )}
             <span className="ml-auto inline-flex items-center gap-1.5 text-[11px] text-slateblue/60">
@@ -450,11 +492,10 @@ export default function ChatPage() {
                   void send()
                 }
               }}
-              disabled={!canChat}
               placeholder={
                 canChat
                   ? '执笔落墨，所欲何为… （Enter 发送，Shift+Enter 换行）'
-                  : '先配置模型或选择带模型的 Agent 后开始对话'
+                  : '可先整理草稿，配置模型后发送'
               }
               className="w-full resize-none bg-transparent text-[13px] leading-relaxed text-parchment placeholder:text-slateblue/35 focus:outline-none disabled:cursor-not-allowed"
             />
@@ -467,22 +508,26 @@ export default function ChatPage() {
               >
                 {streaming ? '玄枢正在执笔…' : 'Enter 发送，Shift+Enter 换行'}
               </span>
-              <button
+              {streaming && import.meta.env.MODE !== 'preview' ? (
+                <button type="button" className="btn-ghost ml-auto px-3 py-1 text-xs" onClick={() => stream.current?.abort()}>
+                  停止接收
+                </button>
+              ) : <button
                 type="button"
                 onClick={() => void send()}
-                disabled={!canChat || streaming || !draft.trim()}
+                disabled={!canChat || streaming || opening || !draft.trim()}
                 title="发送"
                 className="ml-auto flex h-8 w-8 items-center justify-center rounded-full bg-jade/80 text-ink-950 transition-colors hover:bg-jade disabled:cursor-not-allowed disabled:bg-ink-700 disabled:text-slateblue/40"
               >
                 <SendHorizonal size={15} strokeWidth={1.8} />
-              </button>
+              </button>}
             </div>
           </div>
         </div>
       </div>
 
       {/* 终端式状态栏 */}
-      <div className="relative z-10 flex h-7 shrink-0 items-center gap-3 border-t border-white/5 bg-ink-950/60 px-4 font-mono text-[10px] text-slateblue/40">
+      <div className="relative z-10 hidden sm:flex h-7 shrink-0 items-center gap-3 border-t border-white/5 bg-ink-950/60 px-4 font-mono text-[10px] text-slateblue/40">
         <span>xuanshu.cli</span>
         <span className="text-slateblue/20">·</span>
         <span>{activeId ? `会话 #${activeId}` : '新会话'}</span>
@@ -493,9 +538,10 @@ export default function ChatPage() {
           {streaming ? '运行中' : '空闲'}
         </span>
         <span className="ml-auto">
-          {canChat ? `${models.length} 个可用模型` : '无可用模型'}
+          {models.length} 个可用模型
           {current ? ` · ${current.display_name || current.model_name}` : ''}
         </span>
+      </div>
       </div>
     </div>
   )

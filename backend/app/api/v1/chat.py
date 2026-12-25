@@ -20,10 +20,12 @@ router = APIRouter(prefix="/chat", tags=["chat"])
 @router.get("/conversations", response_model=list[ConversationOut])
 async def list_conversations(
     limit: int = Query(default=50, ge=1, le=200),
+    offset: int = Query(default=0, ge=0),
+    keyword: str = Query(default="", max_length=200),
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> list[ConversationOut]:
-    conversations = await ChatService(db).list_conversations(user, limit=limit)
+    conversations = await ChatService(db).list_conversations(user, limit, offset, keyword)
     return [ConversationOut.model_validate(item) for item in conversations]
 
 
@@ -44,22 +46,23 @@ async def create_conversation(
 @router.get("/conversations/{conversation_id}/messages", response_model=list[MessageOut])
 async def list_messages(
     conversation_id: int,
+    before: int | None = Query(default=None, gt=0),
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> list[MessageOut]:
-    messages = await ChatService(db).list_messages(user, conversation_id)
+    messages = await ChatService(db).list_messages(user, conversation_id, before)
     return [MessageOut.model_validate(item) for item in messages]
 
 
 @router.patch("/conversations/{conversation_id}", response_model=ConversationOut)
-async def rename_conversation(
+async def update_conversation(
     conversation_id: int,
     payload: ConversationUpdate,
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> ConversationOut:
-    conversation = await ChatService(db).rename_conversation(
-        user, conversation_id, payload.title
+    conversation = await ChatService(db).update_conversation(
+        user, conversation_id, payload.title, payload.pinned
     )
     return ConversationOut.model_validate(conversation)
 

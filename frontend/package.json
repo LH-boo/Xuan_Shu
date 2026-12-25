@@ -6,7 +6,8 @@
   "main": "electron/main.cjs",
   "scripts": {
     "demo": "vite --mode preview --open /",
-    "build:demo": "tsc --noEmit && vite build --mode preview --base ./",
+    "build:demo": "tsc --noEmit && vite build --mode preview --base ./ --outDir dist-demo",
+    "preview:demo": "vite preview --outDir dist-demo",
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",

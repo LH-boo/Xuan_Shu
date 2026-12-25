@@ -52,7 +52,7 @@ class AgentService:
         if model_id is None:
             return
         model = await self.providers.get_model(model_id)
-        if model is None or not model.enabled:
+        if model is None or not model.enabled or not model.provider or not model.provider.enabled:
             raise HTTPException(status.HTTP_400_BAD_REQUEST, "所选模型不存在或已停用")
 
     async def _resolve_skills(self, user: User, skill_ids: list[int]) -> list[Skill]:

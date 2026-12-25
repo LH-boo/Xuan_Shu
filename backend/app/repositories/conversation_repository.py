@@ -8,12 +8,19 @@ class ConversationRepository:
     def __init__(self, db: AsyncSession) -> None:
         self.db = db
 
-    async def list_by_user(self, user_id: int, limit: int = 50) -> list[Conversation]:
+    async def list_by_user(self, user_id: int, limit: int = 50, offset: int = 0,
+                           keyword: str = "") -> list[Conversation]:
+        stmt = select(Conversation).where(Conversation.user_id == user_id)
+        if keyword.strip():
+            term = keyword.strip()
+            matching = select(Message.id).where(
+                Message.conversation_id == Conversation.id,
+                Message.content.icontains(term, autoescape=True),
+            ).exists()
+            stmt = stmt.where(Conversation.title.icontains(term, autoescape=True) | matching)
         result = await self.db.execute(
-            select(Conversation)
-            .where(Conversation.user_id == user_id)
-            .order_by(Conversation.updated_at.desc(), Conversation.id.desc())
-            .limit(limit)
+            stmt.order_by(Conversation.pinned.desc(), Conversation.updated_at.desc(), Conversation.id.desc())
+            .offset(offset).limit(limit)
         )
         return list(result.scalars().all())
 
@@ -46,12 +53,13 @@ class ConversationRepository:
         )
         await self.db.commit()
 
-    async def list_messages(self, conversation_id: int, limit: int = 200) -> list[Message]:
+    async def list_messages(self, conversation_id: int, limit: int = 200,
+                            before: int | None = None) -> list[Message]:
+        stmt = select(Message).where(Message.conversation_id == conversation_id)
+        if before is not None:
+            stmt = stmt.where(Message.id < before)
         result = await self.db.execute(
-            select(Message)
-            .where(Message.conversation_id == conversation_id)
-            .order_by(Message.id.desc())
-            .limit(limit)
+            stmt.order_by(Message.id.desc()).limit(limit)
         )
         messages = list(result.scalars().all())
         messages.reverse()

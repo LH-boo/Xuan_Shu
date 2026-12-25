@@ -86,9 +86,8 @@ async def _fail(tasks: TaskRepository, task: Task, message: str) -> None:
     task.status = "failed"
     task.error = message[:1000]
     task.finished_at = datetime.now()
-    await tasks.save(task)
-    await tasks.add_event(TaskEvent(task_id=task.id, type="error", message=message))
-    await tasks.add_event(
+    tasks.db.add(TaskEvent(task_id=task.id, type="error", message=message))
+    tasks.db.add(
         TaskEvent(
             task_id=task.id,
             type="status",
@@ -96,6 +95,7 @@ async def _fail(tasks: TaskRepository, task: Task, message: str) -> None:
             payload={"node": "error", "status": "failed"},
         )
     )
+    await tasks.save(task)
 
 
 async def run_task(task_id: int) -> None:
@@ -180,8 +180,7 @@ async def run_task(task_id: int) -> None:
         task.status = "completed"
         task.result = content
         task.finished_at = datetime.now()
-        await tasks.save(task)
-        await tasks.add_event(
+        tasks.db.add(
             TaskEvent(
                 task_id=task.id,
                 type="answer",
@@ -189,7 +188,7 @@ async def run_task(task_id: int) -> None:
                 payload={"usage": usage} if usage else None,
             )
         )
-        await tasks.add_event(
+        tasks.db.add(
             TaskEvent(
                 task_id=task.id,
                 type="status",
@@ -197,3 +196,4 @@ async def run_task(task_id: int) -> None:
                 payload={"node": "answer", "status": "completed"},
             )
         )
+        await tasks.save(task)

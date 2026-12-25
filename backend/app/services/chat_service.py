@@ -49,8 +49,9 @@ class ChatService:
         self.providers = ProviderRepository(db)
         self.agents = AgentRepository(db)
 
-    async def list_conversations(self, user: User, limit: int = 50) -> list[Conversation]:
-        return await self.conversations.list_by_user(user.id, limit=limit)
+    async def list_conversations(self, user: User, limit: int = 50, offset: int = 0,
+                                 keyword: str = "") -> list[Conversation]:
+        return await self.conversations.list_by_user(user.id, limit, offset, keyword)
 
     async def create_conversation(
         self, user: User, payload: ConversationCreate
@@ -69,15 +70,18 @@ class ChatService:
             raise HTTPException(status.HTTP_404_NOT_FOUND, "会话不存在")
         return conversation
 
-    async def list_messages(self, user: User, conversation_id: int) -> list[Message]:
+    async def list_messages(self, user: User, conversation_id: int, before: int | None = None) -> list[Message]:
         await self.get_owned_conversation(user, conversation_id)
-        return await self.conversations.list_messages(conversation_id)
+        return await self.conversations.list_messages(conversation_id, before=before)
 
-    async def rename_conversation(
-        self, user: User, conversation_id: int, title: str
+    async def update_conversation(
+        self, user: User, conversation_id: int, title: str | None, pinned: bool | None
     ) -> Conversation:
         conversation = await self.get_owned_conversation(user, conversation_id)
-        conversation.title = title
+        if title is not None:
+            conversation.title = title
+        if pinned is not None:
+            conversation.pinned = pinned
         return await self.conversations.save(conversation)
 
     async def delete_conversation(self, user: User, conversation_id: int) -> None:
@@ -100,7 +104,7 @@ class ChatService:
 
         # 本轮生效的 Agent：请求显式指定优先，其次沿用会话已绑定
         agent_id = payload.agent_id
-        if agent_id is None and conversation is not None:
+        if "agent_id" not in payload.model_fields_set and conversation is not None:
             agent_id = conversation.agent_id
 
         agent = None
