@@ -13,6 +13,7 @@ import clsx from 'clsx'
 
 import { api } from '@/api/client'
 import { ConversationHistory } from '@/components/ConversationHistory'
+import { ExportConversation, MessageBody, MessageMeta, readConversation } from '@/components/MessageTools'
 import { UsagePanel } from '@/components/UsagePanel'
 import { streamChat } from '@/api/chat'
 import type { Agent, ChatMessage, Conversation, ModelInfo, Skill } from '@/types'
@@ -51,6 +52,20 @@ export default function ChatPage() {
   const [error, setError] = useState<string | null>(null)
   const [menuOpen, setMenuOpen] = useState(() => window.innerWidth >= 1280)
   const bottomRef = useRef<HTMLDivElement>(null)
+  const following = useRef(true)
+  const [away, setAway] = useState(false)
+  const [term, setTerm] = useState('')
+  const [hit, setHit] = useState(0)
+  const matches = useMemo(() => term ? messages.filter(m =>
+    m.content.toLowerCase().includes(term.toLowerCase())).map(m => m.id) : [], [messages, term])
+  const focusId = matches[hit]
+
+  function latest() {
+    following.current = true
+    setAway(false)
+    setTerm('')
+    bottomRef.current?.scrollIntoView({ block: 'end' })
+  }
   const loadingId = useRef(0)
   const [opening, setOpening] = useState(false)
   const drafts = useRef(new Map<number | null, string>())
@@ -82,8 +97,16 @@ export default function ChatPage() {
       previousHeight.current = null
       return
     }
-    bottomRef.current?.scrollIntoView({ block: 'end' })
-  }, [messages, streaming])
+    if (following.current && !focusId) bottomRef.current?.scrollIntoView({ block: 'end' })
+  }, [messages, streaming, focusId])
+
+  useEffect(() => {
+    if (!focusId || opening) return
+    following.current = false
+    const row = document.getElementById('chat-message-' + focusId)
+    const target = row?.querySelector('mark') ?? row
+    target?.scrollIntoView({ block: 'center' })
+  }, [focusId, opening, term])
 
   const selectedAgent = useMemo(
     () => agents.find((item) => String(item.id) === agentId),
@@ -123,12 +146,16 @@ export default function ChatPage() {
     } finally { setPaging(false) }
   }
 
-  async function openConversation(conversation: Conversation) {
+  async function openConversation(conversation: Conversation, keyword: string) {
     if (streaming) return
     const id = conversation.id
     setActiveTitle(conversation.title)
     if (window.innerWidth < 1280) setMenuOpen(false)
     const ticket = ++loadingId.current
+    setTerm(keyword)
+    setHit(0)
+    following.current = true
+    setAway(false)
     setOpening(true)
     drafts.current.set(activeId, draft)
     setDraft(drafts.current.get(id) ?? '')
@@ -139,9 +166,11 @@ export default function ChatPage() {
     setAgentId(conversation?.agent_id ? String(conversation.agent_id) : '')
     if (conversation?.model_id) setModelId(String(conversation.model_id))
     try {
-      const data = await api.get<ChatMessage[]>(`/chat/conversations/${id}/messages`)
+      const data = keyword
+        ? await readConversation(id, () => ticket === loadingId.current)
+        : await api.get<ChatMessage[]>(`/chat/conversations/${id}/messages`)
       if (ticket !== loadingId.current) return
-      setOlder(data.length === 200)
+      setOlder(!keyword && data.length === 200)
       setMessages(data)
     } catch (err) {
       if (ticket !== loadingId.current) return
@@ -160,6 +189,7 @@ export default function ChatPage() {
 
   function newConversation() {
     if (streaming) return
+    latest()
     loadingId.current++
     setOpening(false)
     drafts.current.set(activeId, draft)
@@ -181,6 +211,7 @@ export default function ChatPage() {
       drafts.current.delete(id)
       setRevision(v => v + 1)
       if (activeId === id) {
+        latest()
         loadingId.current++
         setOpening(false)
         setActiveTitle('')
@@ -202,6 +233,7 @@ export default function ChatPage() {
       setError('单条消息最多 32000 个字符，请缩短后发送。')
       return
     }
+    latest()
     const controller = new AbortController()
     stream.current = controller
     let accepted = false
@@ -290,6 +322,8 @@ export default function ChatPage() {
           <button title="新建会话" disabled={streaming} className="shrink-0 p-1 text-jade-soft" onClick={newConversation}><Plus size={17}/></button>
           <span className="truncate text-xs text-parchment">{activeTitle || '新会话'}</span>
         </div>
+        {activeId && !streaming && !opening && messages.length > 0 &&
+          <ExportConversation key={activeId} id={activeId} title={activeTitle}/>}
         <div className="hidden shrink-0 items-center gap-1.5 lg:flex">
           {[
             { to: '/skills', label: 'Skills', icon: Sparkles },
@@ -308,6 +342,15 @@ export default function ChatPage() {
           ))}
         </div>
       </header>
+      {term && !opening && <div className="relative z-10 flex items-center gap-2 border-y border-subtle bg-ink-900 px-3 py-2 text-xs text-slateblue">
+        <span className="min-w-0 flex-1 truncate text-gold" title={term}>{term}</span>
+        <span aria-live="polite">{matches.length ? `${hit + 1} / ${matches.length} 条消息` : '仅标题匹配'}</span>
+        {matches.length > 1 && <>
+          <button className="text-jade-soft" onClick={() => setHit((hit + matches.length - 1) % matches.length)}>上一条</button>
+          <button className="text-jade-soft" onClick={() => setHit((hit + 1) % matches.length)}>下一条</button>
+        </>}
+        <button onClick={() => setTerm('')}>关闭</button>
+      </div>}
 
       {/* 主区：空状态或消息流 */}
       <div className="relative z-10 flex min-h-0 flex-1 flex-col">
@@ -350,7 +393,11 @@ export default function ChatPage() {
             )}
           </div>
         ) : (
-          <div ref={scrollBox} className="min-h-0 flex-1 overflow-y-auto">
+          <div ref={scrollBox} className="min-h-0 flex-1 overflow-y-auto" onScroll={event => {
+            const box = event.currentTarget
+            following.current = box.scrollHeight - box.clientHeight - box.scrollTop < 48
+            setAway(!following.current)
+          }}>
             <div className="mx-auto w-full max-w-3xl space-y-6 px-6 py-6">
               {older && <button disabled={paging || streaming} onClick={loadEarlier} className="btn-ghost w-full text-xs">
                 {paging ? '读取中…' : '查看更早的消息'}
@@ -360,28 +407,27 @@ export default function ChatPage() {
                 const writing = streaming && isLast && message.role === 'assistant'
                 if (message.role === 'user') {
                   return (
-                    <div key={message.id} className="flex justify-end">
+                    <div id={'chat-message-' + message.id} key={message.id} className="flex justify-end">
                       <div className="max-w-[80%] rounded-2xl rounded-br-md border border-white/10 bg-ink-800/80 px-4 py-2.5 backdrop-blur-sm">
-                        <p className="whitespace-pre-wrap text-[13px] leading-7 text-parchment/90">
-                          {message.content}
-                        </p>
+                        <MessageBody message={message} term={term}/>
+                        <MessageMeta message={message}/>
                       </div>
                     </div>
                   )
                 }
                 return (
-                  <div key={message.id} className="flex gap-3">
+                  <div id={'chat-message-' + message.id} key={message.id} className="flex gap-3">
                     <div className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-gold/30 bg-ink-900/70 font-serif text-[12px] text-gold/90">
                       枢
                     </div>
                     <div className="min-w-0 flex-1 pt-0.5">
                       <p className="mb-1 text-[10px] tracking-[0.18em] text-slateblue/40">玄枢</p>
-                      <p className="whitespace-pre-wrap text-[13px] leading-7 text-parchment/90">
-                        {message.content || (writing ? '…' : '')}
-                        {writing && (
-                          <span className="ml-0.5 inline-block h-3.5 w-1.5 animate-pulse bg-jade/70 align-middle" />
-                        )}
-                      </p>
+                      {writing ? <p className="whitespace-pre-wrap break-words text-[13px] leading-7 text-parchment/90">
+                        {message.content || '…'}<span className="ml-1 inline-block h-3 w-1 animate-pulse bg-jade" />
+                      </p> : <>
+                        <MessageBody message={message} term={term}/>
+                        <MessageMeta message={message}/>
+                      </>}
                       {!writing && message.role === 'assistant' && (
                         <SaveMemory title={message.content.slice(0, 36)} content={message.content} tag="对话" />
                       )}
@@ -393,6 +439,8 @@ export default function ChatPage() {
             </div>
           </div>
         )}
+        {away && messages.length > 0 && <button type="button" onClick={latest}
+          className="absolute bottom-3 right-5 rounded-full border border-jade/40 bg-ink-900 px-3 py-1.5 text-xs text-jade-soft shadow-panel">↓ 回到最新</button>}
       </div>
 
       {error && (

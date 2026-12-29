@@ -9,7 +9,7 @@ interface Props {
   revision: number
   close: () => void
   create: () => void
-  select: (item: Conversation) => void
+  select: (item: Conversation, keyword: string) => void
   changed: (item: Conversation) => void
   remove: (id: number) => Promise<void>
 }
@@ -92,7 +92,7 @@ export function ConversationHistory({ active, busy, revision, close, create, sel
               </form>
             ) : (
               <button type="button" disabled={locked} title={item.title} aria-current={active === item.id || undefined}
-                onClick={() => select(item)} className="flex w-full items-center gap-1 text-left text-[13px] text-parchment">
+                onClick={() => select(item, query.trim())} className="flex w-full items-center gap-1 text-left text-[13px] text-parchment">
                 {item.pinned && <Pin size={12} className="shrink-0 text-gold"/>}
                 <span className="truncate">{item.title}</span>
               </button>
