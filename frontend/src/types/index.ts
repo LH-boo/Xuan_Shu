@@ -55,6 +55,7 @@ export interface Agent {
   enabled: boolean
   tool_ids: number[]
   skill_ids: number[]
+  skill_limit?: number | null
   created_at: string
   updated_at: string
 }

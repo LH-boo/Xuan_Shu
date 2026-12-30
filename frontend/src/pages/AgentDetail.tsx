@@ -44,6 +44,7 @@ export default function AgentDetailPage() {
         enabled: agentData.enabled,
         tool_ids: agentData.tool_ids,
         skill_ids: agentData.skill_ids,
+        skill_limit: agentData.skill_limit?.toString() ?? '',
       })
       setError(null)
     } catch (err) {
@@ -74,6 +75,7 @@ export default function AgentDetailPage() {
         enabled: form.enabled,
         tool_ids: form.tool_ids,
         skill_ids: form.skill_ids,
+        skill_limit: form.skill_limit === '' ? null : Number(form.skill_limit),
       })
       setAgent(updated)
       setForm({
@@ -84,6 +86,7 @@ export default function AgentDetailPage() {
         enabled: updated.enabled,
         tool_ids: updated.tool_ids,
         skill_ids: updated.skill_ids,
+        skill_limit: updated.skill_limit?.toString() ?? '',
       })
     } catch (err) {
       setError((err as Error).message)

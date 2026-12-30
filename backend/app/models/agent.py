@@ -35,6 +35,7 @@ class Agent(Base):
     system_prompt: Mapped[str] = mapped_column(Text, default="")
     model_id: Mapped[int | None] = mapped_column(ForeignKey("models.id"), nullable=True)
     enabled: Mapped[bool] = mapped_column(Boolean, default=True)
+    skill_limit: Mapped[int | None] = mapped_column(nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(
         DateTime, server_default=func.now(), onupdate=func.now()

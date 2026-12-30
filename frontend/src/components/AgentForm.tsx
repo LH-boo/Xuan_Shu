@@ -13,6 +13,7 @@ export interface AgentFormValues {
   enabled: boolean
   tool_ids: number[]
   skill_ids: number[]
+  skill_limit: string
 }
 
 export const emptyAgentForm: AgentFormValues = {
@@ -23,6 +24,7 @@ export const emptyAgentForm: AgentFormValues = {
   enabled: true,
   tool_ids: [],
   skill_ids: [],
+  skill_limit: '',
 }
 
 interface AgentFormProps {
@@ -51,6 +53,11 @@ export function AgentForm({
   useEffect(() => {
     api.get<McpServer[]>('/mcp/servers').then(setServers).catch(() => setToolError(true))
   }, [])
+  const limit = values.skill_limit === '' ? null : Number(values.skill_limit)
+  const count = values.skill_ids.length
+  const atLimit = limit !== null && count >= limit
+  const overLimit = limit !== null && count > limit
+
   function toggleSkill(skillId: number) {
     const selected = values.skill_ids.includes(skillId)
     onChange({
@@ -65,7 +72,7 @@ export function AgentForm({
     <form
       onSubmit={(event) => {
         event.preventDefault()
-        onSubmit()
+        if (!overLimit) onSubmit()
       }}
       className="panel space-y-4 px-5 py-5"
     >
@@ -137,7 +144,21 @@ export function AgentForm({
         }))}
       </div>
       <div>
-        <label className="label">绑定技能</label>
+        <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-xs">
+          <span>绑定技能 · 已选 {count}{limit !== null && ` / ${limit}`}</span>
+          <label className="flex items-center gap-2">
+            绑定上限
+            <input type="number" className="field max-w-28" min={0} max={2147483647}
+              step={1} placeholder="不限" value={values.skill_limit}
+              onChange={(e) => onChange({ ...values, skill_limit: e.target.value })} />
+          </label>
+        </div>
+        <p className="mb-2 text-xs text-slateblue">留空不限，填 0 禁止绑定。停用的技能仍占名额。</p>
+        {overLimit && (
+          <p role="alert" className="mb-2 text-xs text-amber-400">
+            请取消勾选 {count - limit} 个技能，或调高上限后保存。
+          </p>
+        )}
         {skills.length === 0 ? (
           <p className="rounded border border-dashed border-subtle px-3 py-2.5 text-xs text-slateblue">
             暂无可用技能，可先到 Skills 技能库创建。
@@ -153,10 +174,13 @@ export function AgentForm({
                   type="checkbox"
                   className="mt-0.5 accent-jade"
                   checked={values.skill_ids.includes(skill.id)}
+                  disabled={atLimit && !values.skill_ids.includes(skill.id)}
                   onChange={() => toggleSkill(skill.id)}
                 />
                 <span className="min-w-0">
-                  <span className="block text-parchment/90">{skill.name}</span>
+                  <span className="block text-parchment/90">
+                    {skill.name}{!skill.enabled ? '（已停用）' : !skill.content.trim() ? '（内容为空）' : ''}
+                  </span>
                   {skill.description && (
                     <span className="block truncate text-slateblue">{skill.description}</span>
                   )}
@@ -166,7 +190,7 @@ export function AgentForm({
           </div>
         )}
         <p className="mt-1.5 text-xs text-slateblue/60">
-          已启用技能的内容会在对话时追加到系统提示词中。
+          对话和任务会将已启用且内容非空的技能加入系统提示词。
         </p>
       </div>
 
@@ -184,7 +208,7 @@ export function AgentForm({
         <button type="button" className="btn-ghost" onClick={onCancel}>
           取消
         </button>
-        <button type="submit" className="btn-primary" disabled={saving}>
+        <button type="submit" className="btn-primary" disabled={saving || overLimit}>
           {saving ? <Loader2 size={15} className="animate-spin" /> : null}
           {submitLabel}
         </button>

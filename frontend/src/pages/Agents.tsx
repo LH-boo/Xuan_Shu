@@ -65,6 +65,7 @@ export default function AgentsPage() {
         enabled: form.enabled,
         tool_ids: form.tool_ids,
         skill_ids: form.skill_ids,
+        skill_limit: form.skill_limit === '' ? null : Number(form.skill_limit),
       })
       setForm(emptyAgentForm)
       setShowForm(false)
@@ -180,7 +181,7 @@ export default function AgentsPage() {
                   <span className="font-mono text-parchment/80">{modelName(agent.model_id)}</span>
                 </div>
                 <div className="flex justify-between text-slateblue">
-                  <span>技能</span>
+                  <span>技能 {agent.skill_ids.length}{agent.skill_limit != null && ` / ${agent.skill_limit}`}</span>
                   <span className="text-parchment/80">
                     {agent.skill_ids.length === 0
                       ? '未绑定'
@@ -189,7 +190,12 @@ export default function AgentsPage() {
                           .join('、')}
                   </span>
                 </div>
-                <div className="flex justify-end gap-2 border-t border-subtle pt-3">
+                <div className="flex flex-wrap justify-end gap-2 border-t border-subtle pt-3">
+                  {agent.enabled && (
+                    <Link to={`/chat?agent=${agent.id}`} className="btn-ghost px-2.5 py-1.5 text-xs">
+                      开始对话
+                    </Link>
+                  )}
                   <Link
                     to={`/agents/${agent.id}`}
                     className="btn-ghost px-2.5 py-1.5 text-xs"

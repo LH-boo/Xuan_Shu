@@ -43,10 +43,30 @@ async def main():
         provider = await post("models", name="offline", base_url="https://example.invalid",
                               models=[{"model_name": "offline"}])
         model_id = provider["models"][0]["id"]
-        agent = await post("agents", name="helper", model_id=model_id, tool_ids=[tool["id"]])
+        assert (await api.post("skills", json={"name": "empty", "content": "  "})).status_code == 400
+        skill = await post("skills", name="format", enabled=False)
+        skill_path = f"skills/{skill['id']}"
+        assert (await api.patch(skill_path, json={"enabled": True})).status_code == 400
+        instruction = "Use numbered sections"
+        (await api.patch(skill_path, json={"enabled": True, "content": instruction})).raise_for_status()
+        assert (await api.patch(skill_path, json={"content": " "})).status_code == 400
+        other = await post("skills", name="other", content="unused")
+        ids = [skill["id"], other["id"]]
+        assert (await api.post("agents", json={"name": "extra", "skill_limit": 1,
+                                               "skill_ids": ids})).status_code == 400
+        agent = await post("agents", name="helper", model_id=model_id, tool_ids=[tool["id"]],
+                           skill_limit=1, skill_ids=[skill["id"], skill["id"]])
+        assert agent["skill_limit"] == 1 and agent["skill_ids"] == [skill["id"]]
+        agent_path = f"agents/{agent['id']}"
+        for update in ({"skill_limit": 0}, {"skill_ids": ids}):
+            assert (await api.patch(agent_path, json=update)).status_code == 400
+        print("OK: skill drafts, activation and per-agent limits")
         offered = []
+        injected = []
 
         def respond(request):
+            messages = json.loads(request.content)["messages"]
+            injected.append(any(m["role"] == "system" and instruction in m["content"] for m in messages))
             offered.append(bool(json.loads(request.content).get("tools")))
             return httpx.Response(200, text='data: {"choices":[{"delta":{"content":"ok"}}]}\n\ndata: [DONE]\n\n')
 
@@ -63,6 +83,8 @@ async def main():
             second = await api.post("chat/stream", json=body)
             assert "event: done" in second.text, second.text
         assert offered == [True, False], offered
+        assert injected == [True, False], injected
+        print("OK: bound skill reaches the model only in agent mode")
         print("OK: direct model mode drops prior agent tools")
         with patch("app.services.mcp_service._request", return_value={"isError": True,
                    "content": [{"type": "text", "text": "invalid order"}]}):

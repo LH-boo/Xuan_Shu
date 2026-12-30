@@ -9,6 +9,7 @@ class AgentCreate(BaseModel):
     system_prompt: str = Field(default="", max_length=20000)
     model_id: int | None = None
     enabled: bool = True
+    skill_limit: int | None = Field(default=None, ge=0, le=2147483647, strict=True)
     tool_ids: list[int] = Field(default_factory=list)
     skill_ids: list[int] = Field(default_factory=list)
 
@@ -27,6 +28,7 @@ class AgentUpdate(BaseModel):
     system_prompt: str | None = Field(default=None, max_length=20000)
     model_id: int | None = None
     enabled: bool | None = None
+    skill_limit: int | None = Field(default=None, ge=0, le=2147483647, strict=True)
     tool_ids: list[int] | None = None
     skill_ids: list[int] | None = None
 
@@ -50,6 +52,7 @@ class AgentOut(BaseModel):
     system_prompt: str
     model_id: int | None
     enabled: bool
+    skill_limit: int | None = None
     tool_ids: list[int] = Field(default_factory=list)
     skill_ids: list[int] = Field(default_factory=list)
     created_at: datetime

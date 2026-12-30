@@ -78,7 +78,13 @@ class AgentService:
             raise HTTPException(400, "工具不存在、未授权或已停用，请刷新后重新选择")
         return tools
 
+    @staticmethod
+    def _check_skill_limit(skill_ids: list[int], limit: int | None) -> None:
+        if limit is not None and len(set(skill_ids)) > limit:
+            raise HTTPException(400, f"该 Agent 最多可绑定 {limit} 个技能，请减少选择或调高上限")
+
     async def create_agent(self, user: User, payload: AgentCreate) -> Agent:
+        self._check_skill_limit(payload.skill_ids, payload.skill_limit)
         await self._ensure_name_available(user, payload.name)
         await self._ensure_model(payload.model_id)
         skills = await self._resolve_skills(user, payload.skill_ids)
@@ -89,6 +95,7 @@ class AgentService:
             system_prompt=payload.system_prompt,
             model_id=payload.model_id,
             enabled=payload.enabled,
+            skill_limit=payload.skill_limit,
         )
         agent.tools = await self._resolve_tools(user, payload.tool_ids)
         agent.skills = skills
@@ -99,6 +106,10 @@ class AgentService:
     ) -> Agent:
         agent = await self.get_or_404(user, agent_id)
         data = payload.model_dump(exclude_unset=True)
+        self._check_skill_limit(
+            data.get("skill_ids", agent.skill_ids) or [],
+            data.get("skill_limit", agent.skill_limit),
+        )
 
         if "name" in data and data["name"] != agent.name:
             await self._ensure_name_available(user, data["name"], exclude_id=agent.id)

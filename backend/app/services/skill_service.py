@@ -29,7 +29,15 @@ class SkillService:
         if exists is not None and exists.id != exclude_id:
             raise HTTPException(status.HTTP_409_CONFLICT, "已存在同名技能")
 
+    @staticmethod
+    def _validate_content(enabled: bool, content: str) -> None:
+        if enabled is None or content is None:
+            raise HTTPException(400, "技能状态和内容不能为 null")
+        if enabled and not content.strip():
+            raise HTTPException(400, "请填写技能内容后再启用，或关闭启用以保存草稿")
+
     async def create_skill(self, user: User, payload: SkillCreate) -> Skill:
+        self._validate_content(payload.enabled, payload.content)
         await self._ensure_name_available(user, payload.name)
         return await self.skills.create(
             Skill(
@@ -46,6 +54,7 @@ class SkillService:
     ) -> Skill:
         skill = await self.get_or_404(user, skill_id)
         data = payload.model_dump(exclude_unset=True)
+        self._validate_content(data.get("enabled", skill.enabled), data.get("content", skill.content))
         if "name" in data and data["name"] != skill.name:
             await self._ensure_name_available(user, data["name"], exclude_id=skill.id)
         for field, value in data.items():

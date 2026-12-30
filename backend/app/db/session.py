@@ -26,6 +26,11 @@ def _upgrade_sqlite_schema(conn: Connection) -> None:
     inspector = inspect(conn)
     tables = set(inspector.get_table_names())
 
+    if "agents" in tables:
+        columns = {column["name"] for column in inspector.get_columns("agents")}
+        if "skill_limit" not in columns:
+            conn.execute(text("ALTER TABLE agents ADD COLUMN skill_limit INTEGER NULL"))
+
     if "conversations" in tables:
         columns = {column["name"] for column in inspector.get_columns("conversations")}
         if "pinned" not in columns:

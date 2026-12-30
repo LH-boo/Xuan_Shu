@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { Loader2, Pencil, Plus, Power, Sparkles, Trash2 } from 'lucide-react'
 
 import { api } from '@/api/client'
@@ -15,8 +16,11 @@ interface SkillForm {
 }
 
 const emptyForm: SkillForm = { name: '', description: '', content: '', enabled: true }
+const structuredExample = '先用一句话给出结论，再按「问题分析」「建议步骤」「注意事项」分段回答。使用 Markdown 标题和编号列表，重要信息加粗。信息不足时明确指出需要补充的条件。'
 
 export default function SkillsPage() {
+  const [params, setParams] = useSearchParams()
+  const editId = params.get('edit')
   const [skills, setSkills] = useState<Skill[]>([])
   const [loading, setLoading] = useState(true)
   const [showForm, setShowForm] = useState(false)
@@ -41,6 +45,13 @@ export default function SkillsPage() {
   useEffect(() => {
     void load()
   }, [load])
+
+  useEffect(() => {
+    if (!editId || loading) return
+    const skill = skills.find(item => String(item.id) === editId)
+    if (skill) openEdit(skill)
+    setParams({}, { replace: true })
+  }, [editId, loading, skills, setParams])
 
   function openCreate() {
     setEditing(null)
@@ -94,6 +105,11 @@ export default function SkillsPage() {
   }
 
   async function toggleSkill(skill: Skill) {
+    if (!skill.enabled && !skill.content.trim()) {
+      openEdit(skill)
+      setForm(prev => ({ ...prev, enabled: true }))
+      return
+    }
     setBusyId(skill.id)
     setError(null)
     try {
@@ -171,14 +187,27 @@ export default function SkillsPage() {
             </div>
           </div>
           <div>
-            <label className="label">技能内容</label>
+            <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+              <label className="label" htmlFor="skill-content">技能内容</label>
+              {!form.content.trim() && (
+                <button type="button" className="text-xs text-jade-soft"
+                  onClick={() => setForm({ ...form, content: structuredExample })}>
+                  填入结构化输出示例
+                </button>
+              )}
+            </div>
             <textarea
+              id="skill-content"
               className="field min-h-[160px] resize-y font-mono text-xs leading-6"
               placeholder="写入提示词、步骤或输出规范，绑定 Agent 后注入系统提示词…"
               value={form.content}
               onChange={(e) => setForm({ ...form, content: e.target.value })}
               maxLength={20000}
             />
+            <p className="mt-1 text-xs text-slateblue">模型只会收到技能名称和内容，简介仅供浏览。</p>
+            {form.enabled && !form.content.trim() && (
+              <p role="alert" className="mt-1 text-xs text-gold-soft">请填写技能内容，或取消启用以保存草稿。</p>
+            )}
           </div>
           <label className="flex w-fit cursor-pointer items-center gap-2 text-xs text-slateblue">
             <input
@@ -193,7 +222,7 @@ export default function SkillsPage() {
             <button type="button" className="btn-ghost" onClick={closeForm}>
               取消
             </button>
-            <button type="submit" className="btn-primary" disabled={saving}>
+            <button type="submit" className="btn-primary" disabled={saving || (form.enabled && !form.content.trim())}>
               {saving ? <Loader2 size={15} className="animate-spin" /> : null}
               {editing ? '保存' : '创建'}
             </button>
@@ -227,8 +256,8 @@ export default function SkillsPage() {
                     {skill.description || '暂无简介'}
                   </p>
                 </div>
-                <StatusPill tone={skill.enabled ? 'jade' : 'neutral'}>
-                  {skill.enabled ? '启用中' : '已停用'}
+                <StatusPill tone={!skill.content.trim() ? 'gold' : skill.enabled ? 'jade' : 'neutral'}>
+                  {!skill.content.trim() ? '待补充内容' : skill.enabled ? '启用中' : '已停用'}
                 </StatusPill>
               </div>
               <div className="space-y-3 px-5 py-4 text-xs">

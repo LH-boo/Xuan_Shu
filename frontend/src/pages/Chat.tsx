@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import {
   BrainCircuit,
   History,
@@ -36,7 +36,15 @@ export default function ChatPage() {
   const [agents, setAgents] = useState<Agent[]>([])
   const [skills, setSkills] = useState<Skill[]>([])
   const [modelId, setModelId] = useState<string>('')
-  const [agentId, setAgentId] = useState<string>('')
+  const [params, setParams] = useSearchParams()
+  const [agentId, setAgentId] = useState(() => params.get('agent') ?? '')
+  useEffect(() => {
+    if (params.has('agent')) {
+      const next = new URLSearchParams(params)
+      next.delete('agent')
+      setParams(next, { replace: true })
+    }
+  }, [params, setParams])
   const [draft, setDraft] = useState('')
 
   const [activeTitle, setActiveTitle] = useState('')
@@ -119,7 +127,7 @@ export default function ChatPage() {
     [models, effectiveModelId],
   )
   const agentSkills = useMemo(
-    () => (selectedAgent ? skills.filter((s) => selectedAgent.skill_ids.includes(s.id)) : []),
+    () => (selectedAgent ? skills.filter((s) => s.enabled && s.content.trim() && selectedAgent.skill_ids.includes(s.id)) : []),
     [skills, selectedAgent],
   )
   const agentUnavailable = Boolean(agentId && !selectedAgent?.enabled)
@@ -198,7 +206,7 @@ export default function ChatPage() {
     setActiveTitle('')
     setOlder(false)
     setActiveId(null)
-    setAgentId('')
+    if (!selectedAgent?.enabled) setAgentId('')
     setSummary(''); setMessages([])
     setError(null)
   }
@@ -474,9 +482,15 @@ export default function ChatPage() {
             </select>
             <LocalContext disabled={streaming} insert={text => setDraft(prev => [prev.trimEnd(), text].filter(Boolean).join('\n') + '\n')} />
             {selectedAgent ? (
-              <span className="truncate text-[11px] text-slateblue/60">
-                技能：
-                {agentSkills.length > 0 ? agentSkills.map((item) => item.name).join('、') : '未绑定'}
+              <span className="text-[11px] text-slateblue">
+                生效技能：
+                {agentSkills.length > 0 ? agentSkills.map((item) => item.name).join('、') : '无'}
+                {skills.filter(s => selectedAgent.skill_ids.includes(s.id) && (!s.enabled || !s.content.trim()))
+                  .map(s => (
+                    <Link key={s.id} className="ml-2 text-gold-soft underline" to={`/skills?edit=${s.id}`}>
+                      {s.name}（{s.content.trim() ? '已停用' : '缺少内容'}，去编辑）
+                    </Link>
+                  ))}
               </span>
             ) : (
               <span className="text-[11px] text-slateblue/45">未选择 Agent，使用系统默认提示词</span>
