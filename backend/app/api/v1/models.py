@@ -171,8 +171,7 @@ async def delete_model(
     db: AsyncSession = Depends(get_db),
 ) -> None:
     model = await _get_model_or_404(db, provider_id, model_id)
-    await db.delete(model)
-    await db.commit()
+    await ProviderRepository(db).delete_model(model)
 
 
 @router.post("/test", response_model=ConnectivityTestResult)

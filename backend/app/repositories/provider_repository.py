@@ -1,7 +1,9 @@
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
+from app.models.agent import Agent
+from app.models.conversation import Conversation
 from app.models.provider import Model, ModelProvider
 
 
@@ -32,7 +34,22 @@ class ProviderRepository:
         await self.db.commit()
         return await self.get(provider.id)  # type: ignore[return-value]
 
+    async def _unbind_models(self, ids: list[int]) -> None:
+        if not ids:
+            return
+        await self.db.execute(update(Agent).where(Agent.model_id.in_(ids)).values(model_id=None))
+        await self.db.execute(
+            update(Conversation).where(Conversation.model_id.in_(ids))
+            .values(model_id=None, updated_at=Conversation.updated_at)
+        )
+
+    async def delete_model(self, model: Model) -> None:
+        await self._unbind_models([model.id])
+        await self.db.delete(model)
+        await self.db.commit()
+
     async def delete(self, provider: ModelProvider) -> None:
+        await self._unbind_models([model.id for model in provider.models])
         await self.db.delete(provider)
         await self.db.commit()
 

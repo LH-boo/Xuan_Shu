@@ -184,13 +184,14 @@ export function AgentForm({
                   {skill.description && (
                     <span className="block truncate text-slateblue">{skill.description}</span>
                   )}
+                    <span className="block break-words text-jade-soft">{skill.keywords ? `触发词 · ${skill.keywords}` : '每轮加载'}</span>
                 </span>
               </label>
             ))}
           </div>
         )}
         <p className="mt-1.5 text-xs text-slateblue/60">
-          对话和任务会将已启用且内容非空的技能加入系统提示词。
+          对话和任务只加载已启用且内容非空的技能。设有触发词时，当前输入须包含其中任意一个词。
         </p>
       </div>
 

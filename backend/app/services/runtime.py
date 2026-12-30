@@ -62,6 +62,7 @@ async def execute(db, user_id, agent_id, offered, calls, messages):
     if len(calls) > 4:
         raise ValueError("工具数量超限")
     messages.append({"role": "assistant", "content": None, "tool_calls": calls})
+    completed = []
     for call in calls:
         name = call["function"]["name"]
         available = await bindings(db, user_id, agent_id)
@@ -76,9 +77,11 @@ async def execute(db, user_id, agent_id, offered, calls, messages):
             McpToolCallRequest(arguments=args))
         messages.append({"role": "tool", "tool_call_id": call["id"],
                          "content": json.dumps(result.result, ensure_ascii=False)[:12000]})
+        completed.append(tool.name)
+    return completed
 
 
-async def complete(client, url, headers, body, db, user_id, agent_id):
+async def complete(client, url, headers, body, db, user_id, agent_id, on_tools=None):
     """Non-streaming task path, at most three batches of tool calls."""
     meter = Meter()
     tools = await bindings(db, user_id, agent_id)
@@ -95,7 +98,9 @@ async def complete(client, url, headers, body, db, user_id, agent_id):
             return (msg.get("content") or "").strip(), meter.snapshot()
         if turn == 3:
             raise ValueError("工具轮次超限")
-        await execute(db, user_id, agent_id, tools, msg["tool_calls"], body["messages"])
+        names = await execute(db, user_id, agent_id, tools, msg["tool_calls"], body["messages"])
+        if on_tools:
+            await on_tools(names)
 
 
 def merge_delta(pending, fragments):

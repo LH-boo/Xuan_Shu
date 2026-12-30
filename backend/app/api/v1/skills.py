@@ -4,10 +4,15 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.api.deps import get_current_user
 from app.db.session import get_db
 from app.models.user import User
-from app.schemas.skill import SkillCreate, SkillOut, SkillUpdate
-from app.services.skill_service import SkillService
+from app.schemas.skill import SkillCreate, SkillDocument, SkillOut, SkillUpdate
+from app.services.skill_service import SkillService, preview_document
 
 router = APIRouter(prefix="/skills", tags=["skills"])
+
+
+@router.post("/import-preview", response_model=SkillCreate)
+def import_preview(payload: SkillDocument, user: User = Depends(get_current_user)) -> SkillCreate:
+    return preview_document(payload.text)
 
 
 @router.get("", response_model=list[SkillOut])

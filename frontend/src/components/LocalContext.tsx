@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { BrainCircuit, PackageSearch, X } from 'lucide-react'
 import { Link } from 'react-router-dom'
-import { api } from '@/api/client'
+import { api, request } from '@/api/client'
 import { transitExample } from '@/examples'
 import type { McpCallResult, McpServer, MemoryEntry } from '@/types'
 
@@ -27,6 +27,38 @@ export function SaveMemory({ title, content, tag }: { title: string; content: st
       </button>
       {error && <span role="alert" className="text-vermilion">{error}</span>}
     </span>
+  )
+}
+
+export function MemorySuggestions({ draft, insert }: { draft: string; insert: (text: string) => void }) {
+  const [entries, setEntries] = useState<MemoryEntry[]>([])
+  const searching = draft.trim().length >= 2
+  useEffect(() => {
+    if (!searching) return
+    const controller = new AbortController()
+    const timer = window.setTimeout(() => {
+      request<MemoryEntry[]>('/memory?limit=200', { signal: controller.signal })
+        .then(setEntries).catch(() => { if (!controller.signal.aborted) setEntries([]) })
+    }, 300)
+    return () => { window.clearTimeout(timer); controller.abort() }
+  }, [searching])
+  if (!searching) return null
+  const query = draft.split('\n\n[参考记忆')[0].toLowerCase()
+  const matches = entries.filter(entry => !draft.includes(`[参考记忆 #${entry.id}]`) &&
+    [entry.title, ...entry.tags].some(value => value.trim().length >= 2 && query.includes(value.trim().toLowerCase())))
+    .slice(0, 3)
+  if (!matches.length) return null
+  return (
+    <div className="mx-4 mb-2 flex flex-wrap items-center gap-2 text-xs text-slateblue">
+      相关记忆 · 点击加入草稿
+      {matches.map(entry => (
+        <button key={entry.id} type="button" title={entry.content.slice(0, 200)}
+          className="max-w-48 truncate rounded border border-jade/30 px-2 py-1 text-jade-soft"
+          onClick={() => insert(`[参考记忆 #${entry.id}] ${entry.title}\n${entry.content}`)}>
+          {entry.title || entry.content.slice(0, 20)}
+        </button>
+      ))}
+    </div>
   )
 }
 

@@ -13,6 +13,7 @@ from app.schemas.chat import (
     MessageOut,
 )
 from app.services.chat_service import ChatService
+from app.services.compression import latest_checkpoint
 
 router = APIRouter(prefix="/chat", tags=["chat"])
 
@@ -41,6 +42,17 @@ async def create_conversation(
 ) -> ConversationOut:
     conversation = await ChatService(db).create_conversation(user, payload)
     return ConversationOut.model_validate(conversation)
+
+
+@router.get("/conversations/{conversation_id}/summary")
+async def read_summary(
+    conversation_id: int,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, str]:
+    await ChatService(db).get_owned_conversation(user, conversation_id)
+    checkpoint = await latest_checkpoint(db, conversation_id)
+    return {"summary": checkpoint.extra["conversation_summary"] if checkpoint else ""}
 
 
 @router.get("/conversations/{conversation_id}/messages", response_model=list[MessageOut])

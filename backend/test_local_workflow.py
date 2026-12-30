@@ -50,7 +50,13 @@ async def main():
         instruction = "Use numbered sections"
         (await api.patch(skill_path, json={"enabled": True, "content": instruction})).raise_for_status()
         assert (await api.patch(skill_path, json={"content": " "})).status_code == 400
-        other = await post("skills", name="other", content="unused")
+        doc = "---\r\nname: other\r\ndescription: Review\r\nkeywords: [REVIEW, 审查]\r\n---\r\nOnly for reviews"
+        preview = await post("skills/import-preview", text=doc)
+        assert preview["keywords"] == "REVIEW,审查" and preview["content"] == "Only for reviews"
+        assert len((await api.get("skills")).json()) == 1
+        for bad in ("no header", "---\nname: test\n---\n", "---\nname: [\n---\ntext"):
+            assert (await api.post("skills/import-preview", json={"text": bad})).status_code == 400
+        other = await post("skills", **preview)
         ids = [skill["id"], other["id"]]
         assert (await api.post("agents", json={"name": "extra", "skill_limit": 1,
                                                "skill_ids": ids})).status_code == 400
@@ -63,9 +69,11 @@ async def main():
         print("OK: skill drafts, activation and per-agent limits")
         offered = []
         injected = []
+        conditional = []
 
         def respond(request):
             messages = json.loads(request.content)["messages"]
+            conditional.append(any(m["role"] == "system" and "Only for reviews" in m["content"] for m in messages))
             injected.append(any(m["role"] == "system" and instruction in m["content"] for m in messages))
             offered.append(bool(json.loads(request.content).get("tools")))
             return httpx.Response(200, text='data: {"choices":[{"delta":{"content":"ok"}}]}\n\ndata: [DONE]\n\n')
@@ -84,6 +92,18 @@ async def main():
             assert "event: done" in second.text, second.text
         assert offered == [True, False], offered
         assert injected == [True, False], injected
+        (await api.patch(agent_path, json={"skill_limit": 2, "skill_ids": ids})).raise_for_status()
+        with patch("httpx.AsyncClient", side_effect=offline):
+            for question, match in [("review this", True), ("unrelated", False), ("审查", True)]:
+                body.update(content=question, agent_id=agent["id"])
+                reply = await api.post("chat/stream", json=body)
+                assert "event: execution" in reply.text and "event: done" in reply.text
+                history_url = f"chat/conversations/{body['conversation_id']}/messages"
+                steps = (await api.get(history_url)).json()[-1]["execution"]
+                assert "format" in steps[-1] and ("other" in steps[-1]) == match
+                assert "Only for reviews" not in str(steps)
+                assert conditional[-1] == match
+        print("OK: SKILL.md preview, keyword matching and saved execution history")
         print("OK: bound skill reaches the model only in agent mode")
         print("OK: direct model mode drops prior agent tools")
         with patch("app.services.mcp_service._request", return_value={"isError": True,
@@ -99,16 +119,56 @@ async def main():
         assert (await api.post("tasks", json={"input": "   ", "agent_id": agent["id"]})).status_code == 422
         for content, status in [("ok", "completed"), ("", "failed")]:
             with patch("app.services.task_service.complete", return_value=(content, {})):
-                task = await post("tasks", agent_id=agent["id"], input="order")
+                task = await post("tasks", agent_id=agent["id"], input="review order")
                 await asyncio.gather(*list(_running))
             events = (await api.get(f"tasks/{task['id']}/events")).text
             assert "event: done" in events and f'"status": "{status}"' in events
             assert ("event: answer" if content else "event: error") in events
+            assert "format" in events and "other" in events
         print("OK: task success, failure and event replay")
+        assert (await api.delete(agent_path)).status_code == 409
+        for invalid in ({"agent_id": 999999}, {"model_id": 999999}):
+            assert (await api.post("chat/conversations", json=invalid)).status_code == 404
+
+        # SQLite can reuse the largest primary key immediately after deletion.
+        temp = await post("agents", name="temp", skill_ids=[other["id"]], model_id=model_id)
+        temp_path = f"agents/{temp['id']}"
+        (await api.delete(f"skills/{other['id']}")).raise_for_status()
+        await post("skills", name="replacement", content="do not inherit")
+        assert (await api.get(temp_path)).json()["skill_ids"] == []
+        assert (await api.get(agent_path)).json()["skill_ids"] == [skill["id"]]
+        with patch("httpx.AsyncClient", side_effect=offline):
+            result = await api.post("chat/stream", json=dict(agent_id=temp["id"], content="keep history"))
+            assert "event: done" in result.text, result.text
+        async def history():
+            return next(c for c in (await api.get("chat/conversations")).json() if c["title"] == "keep history")
+
+        before = await history()
+        (await api.delete(temp_path)).raise_for_status()
+        await post("agents", name="replacement")
+        saved = await history()
+        assert saved["agent_id"] is None and saved["model_id"] == model_id
+        assert saved["updated_at"] == before["updated_at"]
+        messages_path = f"chat/conversations/{before['id']}/messages"
+        assert [m["content"] for m in (await api.get(messages_path)).json()] == ["keep history", "ok"]
+        print("OK: deletion detaches skills and agents without losing history or tasks")
+
+        models_path = f"models/{provider['id']}/models"
+        extra = await post(models_path, model_name="temporary")
+        (await api.patch(agent_path, json={"model_id": extra["id"]})).raise_for_status()
+        (await api.delete(f"{models_path}/{extra['id']}")).raise_for_status()
+        assert (await api.get(agent_path)).json()["model_id"] is None
+        assert (await history())["model_id"] == model_id
+        (await api.patch(agent_path, json={"model_id": model_id})).raise_for_status()
         response = await api.patch(f"models/{provider['id']}", json={"enabled": False})
         response.raise_for_status()
         assert (await api.get("models/available")).json() == []
         print("OK: disabled provider removed from model picker")
+        (await api.delete(f"models/{provider['id']}")).raise_for_status()
+        assert (await api.get(agent_path)).json()["model_id"] is None
+        assert (await history())["model_id"] is None
+        assert (await history())["updated_at"] == before["updated_at"]
+        print("OK: deleting a model or provider clears only affected bindings")
     await engine.dispose()
 
 

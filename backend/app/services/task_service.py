@@ -138,7 +138,7 @@ async def run_task(task_id: int) -> None:
             return
 
         messages: list[dict[str, str]] = []
-        system_prompt = build_system_prompt(agent)
+        system_prompt, loaded = build_system_prompt(agent, task.input)
         if system_prompt:
             messages.append({"role": "system", "content": system_prompt})
         messages.append({"role": "user", "content": task.input})
@@ -147,7 +147,7 @@ async def run_task(task_id: int) -> None:
             TaskEvent(
                 task_id=task.id,
                 type="status",
-                message="调用模型",
+                message=f"调用模型 {model.model_name} · 已加载技能 {'、'.join(loaded) or '无'}",
                 payload={"node": "model", "model": model.model_name},
             )
         )
@@ -165,10 +165,14 @@ async def run_task(task_id: int) -> None:
         }
         timeout = httpx.Timeout(connect=10.0, read=300.0, write=30.0, pool=10.0)
 
+        async def record_tools(names: list[str]) -> None:
+            await tasks.add_event(TaskEvent(task_id=task.id, type="status",
+                                            message="MCP 调用完成 · " + "、".join(names)))
+
         try:
             async with httpx.AsyncClient(timeout=timeout) as client:
                 content, usage = await complete(
-                    client, url, headers, body, db, task.user_id, agent.id)
+                    client, url, headers, body, db, task.user_id, agent.id, on_tools=record_tools)
         except Exception as exc:
             await _fail(tasks, task, f"模型或工具请求失败：{type(exc).__name__}")
             return

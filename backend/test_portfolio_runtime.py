@@ -50,6 +50,7 @@ async def main():
         assert len(older) == 21 and len(tail) == 20
         ctx = ChatContext(convo.id, "https://example.invalid", "", "mock", 0,
                           [{"role":"user","content":"40"}], u.id, agent.id, prev, older)
+        ctx.context_length = 100
         usage = {"prompt_tokens":10, "completion_tokens":2, "total_tokens":12}
         def respond(request):
             body = json.loads(request.content)
@@ -70,9 +71,15 @@ async def main():
             events = [e async for e in ChatService(db).stream(ctx)]
             assert "event: done" in events[-1] and '"total_tokens": 36' in events[-1], events
             assert call.await_count == 1
+            assert any("event: execution" in event and "get_stock" in event for event in events)
         db.expire_all()
         prev, older, tail = await compression.context(db, ctx.conversation_id)
         assert prev == "summary" and not older
+        assert "get_stock" in tail[-1].execution[-1]
+        assert tail[-1].token_usage["context_input"] == 10
+        assert tail[-1].token_usage["context_limit"] == 100
+        from app.api.v1.chat import read_summary
+        assert await read_summary(ctx.conversation_id, await db.get(User, ctx.user_id), db) == {"summary": "summary"}
         for i in range(22):
             db.add(Message(conversation_id=ctx.conversation_id, role="user", content=str(i)))
         await db.commit()

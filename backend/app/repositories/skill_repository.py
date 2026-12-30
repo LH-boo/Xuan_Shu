@@ -1,7 +1,7 @@
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models.skill import Skill
+from app.models.skill import Skill, agent_skills
 
 
 class SkillRepository:
@@ -45,5 +45,7 @@ class SkillRepository:
         return skill
 
     async def delete(self, skill: Skill) -> None:
+        # SQLite may reuse the ID even when foreign key cascades are off.
+        await self.db.execute(delete(agent_skills).where(agent_skills.c.skill_id == skill.id))
         await self.db.delete(skill)
         await self.db.commit()

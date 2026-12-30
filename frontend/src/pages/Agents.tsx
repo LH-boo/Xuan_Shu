@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom'
 import { Bot, Loader2, Pencil, Plus, Power, Trash2 } from 'lucide-react'
 
 import { api } from '@/api/client'
+import { exportAgent, importAgent } from '@/agentTemplate'
 import { AgentForm, emptyAgentForm, type AgentFormValues } from '@/components/AgentForm'
 import { EmptyState } from '@/components/EmptyState'
 import { PageHeader } from '@/components/PageHeader'
@@ -19,6 +20,24 @@ export default function AgentsPage() {
   const [saving, setSaving] = useState(false)
   const [busyId, setBusyId] = useState<number | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const [notice, setNotice] = useState('')
+  const [reading, setReading] = useState(false)
+
+  async function readTemplate(file: File) {
+    setReading(true)
+    setError(null)
+    try {
+      const result = await importAgent(file, skills)
+      setForm(result.form)
+      setNotice('请核对提示词和按名称匹配的技能。模型与 MCP 工具需重新选择。' +
+        (result.missing.length ? '未找到技能 · ' + result.missing.join('、') : ''))
+      setShowForm(true)
+    } catch (err) {
+      setError((err as Error).message)
+    } finally {
+      setReading(false)
+    }
+  }
 
   const load = useCallback(async () => {
     setLoading(true)
@@ -91,7 +110,7 @@ export default function AgentsPage() {
   }
 
   async function removeAgent(agent: Agent) {
-    if (!window.confirm(`确认删除 Agent「${agent.name}」？`)) return
+    if (!window.confirm(`确认删除 Agent「${agent.name}」？历史会话将保留并解除该 Agent 绑定。`)) return
     setBusyId(agent.id)
     setError(null)
     try {
@@ -110,16 +129,29 @@ export default function AgentsPage() {
         title="Agent 工作台"
         subtitle="配置系统提示词、模型与技能，形成可复用的执行体"
         actions={
+          <>
+          {!showForm && <label className="btn-ghost cursor-pointer focus-within:ring-1">
+            导入配置
+            <input type="file" className="sr-only" accept=".json" disabled={loading || reading}
+              onChange={event => {
+                const file = event.target.files?.[0]
+                event.target.value = ''
+                if (file) void readTemplate(file)
+              }} />
+          </label>}
           <button
             type="button"
             className="btn-primary"
+            disabled={reading || showForm}
             onClick={() => {
+              setNotice('')
               setForm(emptyAgentForm)
               setShowForm((v) => !v)
             }}
           >
             <Plus size={15} /> 创建 Agent
           </button>
+          </>
         }
       />
 
@@ -129,6 +161,7 @@ export default function AgentsPage() {
         </p>
       )}
 
+      {showForm && notice && <p className="break-words text-xs text-gold-soft">{notice}</p>}
       {showForm && (
         <AgentForm
           values={form}
@@ -191,6 +224,11 @@ export default function AgentsPage() {
                   </span>
                 </div>
                 <div className="flex flex-wrap justify-end gap-2 border-t border-subtle pt-3">
+                  <button type="button" className="btn-ghost px-2.5 py-1.5 text-xs"
+                    title="包含提示词和技能名称，不含模型与工具授权"
+                    onClick={() => {
+                      try { exportAgent(agent, skills) } catch (err) { setError((err as Error).message) }
+                    }}>导出配置</button>
                   {agent.enabled && (
                     <Link to={`/chat?agent=${agent.id}`} className="btn-ghost px-2.5 py-1.5 text-xs">
                       开始对话

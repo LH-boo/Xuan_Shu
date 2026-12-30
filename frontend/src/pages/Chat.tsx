@@ -17,7 +17,7 @@ import { ExportConversation, MessageBody, MessageMeta, readConversation } from '
 import { UsagePanel } from '@/components/UsagePanel'
 import { streamChat } from '@/api/chat'
 import type { Agent, ChatMessage, Conversation, ModelInfo, Skill } from '@/types'
-import { LocalContext, SaveMemory } from '@/components/LocalContext'
+import { LocalContext, SaveMemory, MemorySuggestions } from '@/components/LocalContext'
 
 // 水墨山水底图，仅作氛围层，上方叠加深色渐变保证文字可读
 const BACKDROP =
@@ -35,7 +35,8 @@ export default function ChatPage() {
   const [models, setModels] = useState<ModelInfo[]>([])
   const [agents, setAgents] = useState<Agent[]>([])
   const [skills, setSkills] = useState<Skill[]>([])
-  const [modelId, setModelId] = useState<string>('')
+  // Only a new session defaults to the first model. An unbound history needs a choice.
+  const [modelId, setModelId] = useState<string | null>(null)
   const [params, setParams] = useSearchParams()
   const [agentId, setAgentId] = useState(() => params.get('agent') ?? '')
   useEffect(() => {
@@ -84,7 +85,7 @@ export default function ChatPage() {
     void Promise.allSettled([
       api.get<ModelInfo[]>('/models/available').then((data) => {
         setModels(data)
-        if (data.length > 0) setModelId(prev => prev || String(data[0].id))
+        if (data.length > 0) setModelId(prev => prev ?? String(data[0].id))
       }),
       api.get<Agent[]>('/agents').then(setAgents),
       api.get<Skill[]>('/skills').then(setSkills),
@@ -121,14 +122,15 @@ export default function ChatPage() {
     [agents, agentId],
   )
   const boundModelId = selectedAgent?.model_id ? String(selectedAgent.model_id) : ''
-  const effectiveModelId = boundModelId || modelId
+  const effectiveModelId = boundModelId || modelId || ''
   const current = useMemo(
     () => models.find((m) => String(m.id) === effectiveModelId),
     [models, effectiveModelId],
   )
   const agentSkills = useMemo(
-    () => (selectedAgent ? skills.filter((s) => s.enabled && s.content.trim() && selectedAgent.skill_ids.includes(s.id)) : []),
-    [skills, selectedAgent],
+    () => (selectedAgent ? skills.filter((s) => s.enabled && s.content.trim() && selectedAgent.skill_ids.includes(s.id)
+      && (!s.keywords || s.keywords.split(/[,，]/).some(word => draft.toLowerCase().includes(word.trim().toLowerCase())))) : []),
+    [skills, selectedAgent, draft],
   )
   const agentUnavailable = Boolean(agentId && !selectedAgent?.enabled)
   const canChat = Boolean(current && !agentUnavailable)
@@ -172,7 +174,7 @@ export default function ChatPage() {
     setSummary(''); setActiveId(id)
     setOlder(false)
     setAgentId(conversation?.agent_id ? String(conversation.agent_id) : '')
-    if (conversation?.model_id) setModelId(String(conversation.model_id))
+    setModelId(conversation.model_id?.toString() ?? '')
     try {
       const data = keyword
         ? await readConversation(id, () => ticket === loadingId.current)
@@ -271,6 +273,8 @@ export default function ChatPage() {
         },
         {
           onMeta: ({ conversation_id }) => { accepted = true; if (!activeId) setActiveTitle(content.split('\n')[0].slice(0, 30)); setActiveId(conversation_id) },
+          onExecution: steps => setMessages(prev => prev.map(item =>
+            item.id === assistantTemp ? { ...item, execution: steps } : item)),
           onUsage: usage => setMessages(prev => prev.map(item =>
             item.id === assistantTemp ? { ...item, token_usage: usage } : item)),
           onCompression: value => setSummary(
@@ -430,6 +434,16 @@ export default function ChatPage() {
                     </div>
                     <div className="min-w-0 flex-1 pt-0.5">
                       <p className="mb-1 text-[10px] tracking-[0.18em] text-slateblue/40">玄枢</p>
+                      {!!message.execution?.length && (
+                        <details className="mb-2 rounded-lg border border-white/10 bg-ink-900/40 px-3 py-2 text-xs text-slateblue">
+                          <summary className="cursor-pointer break-words text-jade-soft">
+                            执行记录 · {message.execution.find(step => step.startsWith('已加载技能')) ?? message.execution[0]}
+                          </summary>
+                          <ol className="mt-2 list-inside list-decimal space-y-1 break-words">
+                            {message.execution.map((step, i) => <li key={i}>{step}</li>)}
+                          </ol>
+                        </details>
+                      )}
                       {writing ? <p className="whitespace-pre-wrap break-words text-[13px] leading-7 text-parchment/90">
                         {message.content || '…'}<span className="ml-1 inline-block h-3 w-1 animate-pulse bg-jade" />
                       </p> : <>
@@ -483,8 +497,12 @@ export default function ChatPage() {
             <LocalContext disabled={streaming} insert={text => setDraft(prev => [prev.trimEnd(), text].filter(Boolean).join('\n') + '\n')} />
             {selectedAgent ? (
               <span className="text-[11px] text-slateblue">
-                生效技能：
+                预计加载：
                 {agentSkills.length > 0 ? agentSkills.map((item) => item.name).join('、') : '无'}
+                {skills.filter(s => selectedAgent.skill_ids.includes(s.id) && s.enabled && s.content.trim()
+                  && s.keywords && !agentSkills.includes(s)).map(s => (
+                    <span className="ml-2" key={s.id}>{s.name}（等待触发词 {s.keywords}）</span>
+                  ))}
                 {skills.filter(s => selectedAgent.skill_ids.includes(s.id) && (!s.enabled || !s.content.trim()))
                   .map(s => (
                     <Link key={s.id} className="ml-2 text-gold-soft underline" to={`/skills?edit=${s.id}`}>
@@ -511,6 +529,7 @@ export default function ChatPage() {
               disabled={streaming || opening || Boolean(boundModelId) || models.length === 0}
               className="rounded-md border border-white/10 bg-ink-900/80 px-2 py-1 text-[11px] text-parchment focus:border-jade/40 focus:outline-none disabled:cursor-not-allowed disabled:text-slateblue/60"
             >
+              {!effectiveModelId && <option value="" disabled>请选择模型</option>}
               {models.map((item) => (
                 <option key={item.id} value={item.id}>
                   {item.display_name || item.model_name} · {formatContext(item.context_length)}
@@ -525,7 +544,9 @@ export default function ChatPage() {
                 由 Agent 绑定
               </span>
             )}
-            {!canChat && (
+            {!canChat && !agentUnavailable && !effectiveModelId && models.length > 0 ? (
+              <span className="text-[11px] text-gold-soft">会话未绑定模型，请从左侧选择后继续。</span>
+            ) : !canChat && (
               <Link to={setupLink} className="text-[11px] text-gold-soft hover:text-gold">
                 {setupHint}
               </Link>
@@ -541,7 +562,10 @@ export default function ChatPage() {
             </span>
           </div>
 
-          <UsagePanel messages={messages} streaming={streaming} summary={summary} />
+          <UsagePanel messages={messages} streaming={streaming} summary={summary} conversationId={activeId} />
+          {!opening && !streaming && import.meta.env.MODE !== 'preview' && (
+            <MemorySuggestions draft={draft} insert={text => setDraft(prev => prev + '\n\n' + text)} />
+          )}
           {/* 输入区 */}
           <div className="px-4 pb-3">
             <textarea

@@ -20,7 +20,7 @@ class ModelIn(BaseModel):
     model_name: str = Field(min_length=1, max_length=128)
     display_name: str = ""
     model_type: str = "chat"
-    context_length: int = 0
+    context_length: int = Field(default=0, ge=0, le=2147483647)
     default_temperature: float = 0.7
 
 
@@ -44,7 +44,7 @@ class ModelUpdate(BaseModel):
     model_name: str | None = Field(default=None, min_length=1, max_length=128)
     display_name: str | None = Field(default=None, max_length=128)
     model_type: str | None = Field(default=None, max_length=32)
-    context_length: int | None = Field(default=None, ge=0)
+    context_length: int = Field(default=0, ge=0, le=2147483647)
     default_temperature: float | None = Field(default=None, ge=0, le=2)
     enabled: bool | None = None
 

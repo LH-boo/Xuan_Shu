@@ -22,6 +22,7 @@ export interface ChatMessage {
   role: 'user' | 'assistant' | 'system' | string
   content: string
   token_usage?: Record<string, unknown> | null
+  execution?: string[]
   created_at: string
 }
 
@@ -37,6 +38,7 @@ export interface ModelInfo {
 }
 
 export interface Skill {
+  keywords?: string
   id: number
   name: string
   description: string

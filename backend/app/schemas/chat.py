@@ -41,6 +41,7 @@ class MessageOut(BaseModel):
     role: str
     content: str
     token_usage: dict | None = None
+    execution: list[str] = Field(default_factory=list)
     created_at: datetime
 
 

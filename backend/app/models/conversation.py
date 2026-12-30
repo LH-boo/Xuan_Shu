@@ -31,3 +31,7 @@ class Message(Base):
     token_usage: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     extra: Mapped[dict | None] = mapped_column("metadata", JSON, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
+
+    @property
+    def execution(self) -> list[str]:
+        return (self.extra or {}).get("execution", [])

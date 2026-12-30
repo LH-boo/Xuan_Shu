@@ -3,6 +3,7 @@ import { ApiError, parseError } from '@/api/client'
 const BASE_URL = '/api/v1'
 
 export interface StreamCallbacks {
+  onExecution?: (steps: string[]) => void
   onMeta?: (data: { conversation_id: number }) => void
   onUsage?: (usage: Record<string, unknown>) => void
   onCompression?: (value: Record<string, unknown>) => void
@@ -73,6 +74,8 @@ export async function streamChat(
 
     if (name === 'meta') {
       callbacks.onMeta?.(payload as { conversation_id: number })
+    } else if (name === 'execution' && Array.isArray(payload.steps)) {
+      callbacks.onExecution?.(payload.steps as string[])
     } else if (name === 'usage') {
       callbacks.onUsage?.(payload)
     } else if (name === 'compression') {

@@ -26,6 +26,11 @@ def _upgrade_sqlite_schema(conn: Connection) -> None:
     inspector = inspect(conn)
     tables = set(inspector.get_table_names())
 
+    if "skills" in tables:
+        columns = {column["name"] for column in inspector.get_columns("skills")}
+        if "keywords" not in columns:
+            conn.execute(text("ALTER TABLE skills ADD COLUMN keywords VARCHAR(500) NOT NULL DEFAULT ''"))
+
     if "agents" in tables:
         columns = {column["name"] for column in inspector.get_columns("agents")}
         if "skill_limit" not in columns:

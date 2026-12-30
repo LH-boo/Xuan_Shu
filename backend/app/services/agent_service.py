@@ -12,15 +12,21 @@ from app.repositories.skill_repository import SkillRepository
 from app.schemas.agent import AgentCreate, AgentUpdate
 
 
-def build_system_prompt(agent: Agent) -> str:
-    """拼接 Agent 系统提示词与已启用技能内容，供对话与任务注入。"""
+def build_system_prompt(agent: Agent, text: str) -> tuple[str, list[str]]:
+    """Return both the model prompt and the names actually included in this turn."""
     parts: list[str] = []
+    loaded = []
+    query = text.lower()
     if agent.system_prompt.strip():
         parts.append(agent.system_prompt.strip())
     for skill in agent.skills:
-        if skill.enabled and skill.content.strip():
-            parts.append(f"[技能：{skill.name}]\n{skill.content.strip()}")
-    return "\n\n".join(parts)
+        if skill.user_id != agent.user_id or not skill.enabled or not skill.content.strip():
+            continue
+        if skill.keywords and not any(word.lower() in query for word in skill.keywords.split(",")):
+            continue
+        loaded.append(skill.name)
+        parts.append(f"[技能：{skill.name}]\n{skill.content.strip()}")
+    return "\n\n".join(parts), loaded
 
 
 class AgentService:
@@ -127,4 +133,6 @@ class AgentService:
 
     async def delete_agent(self, user: User, agent_id: int) -> None:
         agent = await self.get_or_404(user, agent_id)
+        if await self.agents.has_tasks(agent.id):
+            raise HTTPException(409, "该 Agent 仍有关联任务。可先停用以保留任务记录，或清理关联任务后再删除。")
         await self.agents.delete(agent)

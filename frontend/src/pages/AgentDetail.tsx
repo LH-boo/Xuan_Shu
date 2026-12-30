@@ -97,7 +97,7 @@ export default function AgentDetailPage() {
 
   async function handleDelete() {
     if (!agent) return
-    if (!window.confirm(`确认删除 Agent「${agent.name}」？`)) return
+    if (!window.confirm(`确认删除 Agent「${agent.name}」？历史会话将保留并解除该 Agent 绑定。`)) return
     try {
       await api.delete<void>(`/agents/${agent.id}`)
       navigate('/agents')

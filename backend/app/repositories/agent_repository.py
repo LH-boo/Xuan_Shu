@@ -1,8 +1,10 @@
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.models.agent import Agent
+from app.models.conversation import Conversation
+from app.models.task import Task
 
 
 class AgentRepository:
@@ -39,6 +41,13 @@ class AgentRepository:
         await self.db.commit()
         return await self.get(agent.id)  # type: ignore[return-value]
 
+    async def has_tasks(self, agent_id: int) -> bool:
+        return await self.db.scalar(select(Task.id).where(Task.agent_id == agent_id).limit(1)) is not None
+
     async def delete(self, agent: Agent) -> None:
+        await self.db.execute(
+            update(Conversation).where(Conversation.agent_id == agent.id)
+            .values(agent_id=None, updated_at=Conversation.updated_at)
+        )
         await self.db.delete(agent)
         await self.db.commit()

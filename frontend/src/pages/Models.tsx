@@ -21,6 +21,22 @@ export default function ModelsPage() {
   const [error, setError] = useState<string | null>(null)
   const [testing, setTesting] = useState<number | null>(null)
   const [results, setResults] = useState<Record<number, TestResult>>({})
+  const [windowModel, setWindowModel] = useState<number | null>(null)
+  const [savingWindow, setSavingWindow] = useState(false)
+
+  async function saveWindow(providerId: number, modelId: number, value: number) {
+    setSavingWindow(true)
+    setError(null)
+    try {
+      await api.patch(`/models/${providerId}/models/${modelId}`, { context_length: value })
+      setWindowModel(null)
+      await load()
+    } catch (err) {
+      setError((err as Error).message)
+    } finally {
+      setSavingWindow(false)
+    }
+  }
 
   const load = useCallback(async () => {
     setLoading(true)
@@ -59,9 +75,14 @@ export default function ModelsPage() {
   }
 
   async function handleDelete(id: number) {
-    if (!window.confirm('确认删除该服务商及其模型配置？')) return
-    await api.delete(`/models/${id}`)
-    await load()
+    if (!window.confirm('删除服务商及其模型后，相关 Agent 和会话将解除模型绑定。历史消息会保留。确认删除？')) return
+    setError(null)
+    try {
+      await api.delete(`/models/${id}`)
+      await load()
+    } catch (err) {
+      setError((err as Error).message)
+    }
   }
 
   async function handleTest(provider: Provider) {
@@ -198,13 +219,28 @@ export default function ModelsPage() {
                       {provider.models.length === 0 ? (
                         <span className="text-slateblue/50">未添加模型</span>
                       ) : (
-                        provider.models.map((m) => (
-                          <span
+                        provider.models.map((m) => windowModel === m.id ? (
+                          <form key={m.id} className="flex flex-wrap items-center gap-2"
+                            onSubmit={event => {
+                              event.preventDefault()
+                              void saveWindow(provider.id, m.id, Number(new FormData(event.currentTarget).get('tokens')))
+                            }}>
+                            <label className="flex flex-wrap items-center gap-2">{m.model_name} 窗口长度（Tokens）
+                              <input type="number" name="tokens" className="field max-w-32" required
+                                min={0} max={2147483647} defaultValue={m.context_length} />
+                            </label>
+                            <button className="text-jade-soft" disabled={savingWindow}>保存</button>
+                            <button type="button" disabled={savingWindow} onClick={() => setWindowModel(null)}>取消</button>
+                            <span className="w-full text-slateblue">请按模型实际支持的长度填写，0 表示未知。此设置仅用于显示占比。</span>
+                          </form>
+                        ) : (
+                          <button type="button" disabled={savingWindow}
+                            onClick={() => setWindowModel(m.id)}
                             key={m.id}
                             className="rounded border border-subtle bg-ink-700/50 px-2 py-0.5 font-mono text-[11px] text-parchment/80"
                           >
-                            {m.model_name}
-                          </span>
+                            {m.model_name} · {m.context_length ? `窗口 ${m.context_length}` : '设置窗口长度'}
+                          </button>
                         ))
                       )}
                     </div>

@@ -1,6 +1,6 @@
 import json
 from collections.abc import AsyncIterator
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 import httpx
 from fastapi import HTTPException, status
@@ -8,6 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.security import decrypt_secret
 from app.db.session import SessionLocal
+from app.models.agent import Agent
 from app.models.conversation import Conversation, Message
 from app.models.provider import Model
 from app.models.user import User
@@ -38,6 +39,8 @@ class ChatContext:
     agent_id: int | None
     previous: str
     older: list[Message]
+    execution: list[str] = field(default_factory=list)
+    context_length: int = 0
 
 
 class ChatService:
@@ -56,6 +59,10 @@ class ChatService:
     async def create_conversation(
         self, user: User, payload: ConversationCreate
     ) -> Conversation:
+        if payload.agent_id is not None:
+            await self._resolve_agent(user, payload.agent_id)
+        if payload.model_id is not None:
+            await self._resolve_model(payload.model_id)
         conversation = Conversation(
             user_id=user.id,
             title=payload.title,
@@ -88,6 +95,14 @@ class ChatService:
         conversation = await self.get_owned_conversation(user, conversation_id)
         await self.conversations.delete(conversation)
 
+    async def _resolve_agent(self, user: User, agent_id: int) -> Agent:
+        agent = await self.agents.get(agent_id)
+        if agent is None or agent.user_id != user.id:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "Agent 不存在")
+        if not agent.enabled:
+            raise HTTPException(status.HTTP_400_BAD_REQUEST, "Agent 已停用")
+        return agent
+
     async def _resolve_model(self, model_id: int) -> Model:
         model = await self.providers.get_model(model_id)
         if model is None or not model.enabled:
@@ -107,13 +122,7 @@ class ChatService:
         if "agent_id" not in payload.model_fields_set and conversation is not None:
             agent_id = conversation.agent_id
 
-        agent = None
-        if agent_id is not None:
-            agent = await self.agents.get(agent_id)
-            if agent is None or agent.user_id != user.id:
-                raise HTTPException(status.HTTP_404_NOT_FOUND, "Agent 不存在")
-            if not agent.enabled:
-                raise HTTPException(status.HTTP_400_BAD_REQUEST, "Agent 已停用")
+        agent = await self._resolve_agent(user, agent_id) if agent_id is not None else None
 
         model_id = payload.model_id or (agent.model_id if agent is not None else None)
         if model_id is None:
@@ -142,8 +151,10 @@ class ChatService:
 
         previous, older, history = await compression.context(self.db, conversation.id)
         messages: list[dict[str, str]] = []
+        execution = [f"模型 · {model.model_name}"]
         if agent is not None:
-            system_prompt = build_system_prompt(agent)
+            system_prompt, loaded = build_system_prompt(agent, payload.content)
+            execution.extend([f"Agent · {agent.name}", "已加载技能 · " + ("、".join(loaded) or "无")])
             if system_prompt:
                 messages.append({"role": "system", "content": system_prompt})
         messages.extend(
@@ -159,6 +170,8 @@ class ChatService:
             api_key=decrypt_secret(provider.api_key_encrypted) or "",
             model_name=model.model_name,
             temperature=model.default_temperature,
+            execution=execution,
+            context_length=model.context_length,
             messages=messages, user_id=user.id, agent_id=agent_id, previous=previous, older=older,
         )
 
@@ -169,6 +182,7 @@ class ChatService:
         不能保证覆盖整个流式过程。
         """
         yield _sse("meta", {"conversation_id": ctx.conversation_id})
+        yield _sse("execution", {"steps": ctx.execution})
 
         url = ctx.base_url.rstrip("/") + "/chat/completions"
         headers = {"Content-Type": "application/json"}
@@ -195,6 +209,8 @@ class ChatService:
                             marker.extra = {**(marker.extra or {}), "conversation_summary": summary}
                             await db.commit()
                         yield _sse("compression", {"mode": mode, "count": len(ctx.older)})
+                        ctx.execution.append(f"已压缩历史 · {len(ctx.older)} 条")
+                        yield _sse("execution", {"steps": ctx.execution})
                         yield _sse("usage", meter.snapshot())
                     if summary:
                         at = int(ctx.messages[0]["role"] == "system")
@@ -230,12 +246,22 @@ class ChatService:
                             break
                         if turn == 3:
                             raise ValueError("工具轮次超限")
-                        await runtime.execute(db, ctx.user_id, ctx.agent_id, tools,
-                                              list(pending.values()), ctx.messages)
+                        names = await runtime.execute(db, ctx.user_id, ctx.agent_id, tools,
+                                                      list(pending.values()), ctx.messages)
+                        ctx.execution.append("MCP 调用完成 · " + "、".join(names))
+                        yield _sse("execution", {"steps": ctx.execution})
             except Exception as exc:
                 yield _sse("error", {"detail": f"模型或工具调用失败（{type(exc).__name__}），请检查服务和工具日志"})
                 return
             usage = meter.snapshot()
+            # The last model call reflects the live window. The meter also includes
+            # separate summarization and tool rounds that must not be added here.
+            last_call = runtime.Meter()
+            last_call.record(reported)
+            if ctx.context_length > 0 and "prompt_tokens" in last_call.counts:
+                usage["context_input"] = last_call.counts["prompt_tokens"]
+                usage["context_limit"] = ctx.context_length
+                yield _sse("usage", usage)
             content = "".join(parts)
             if not content:
                 yield _sse("error", {"detail": "模型未返回内容"})
@@ -248,6 +274,7 @@ class ChatService:
                     role="assistant",
                     content=content,
                     token_usage=usage,
+                    extra={"execution": ctx.execution},
                 )
             )
             await repo.touch(ctx.conversation_id)

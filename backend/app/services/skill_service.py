@@ -1,3 +1,4 @@
+import yaml
 from fastapi import HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -5,6 +6,32 @@ from app.models.skill import Skill
 from app.models.user import User
 from app.repositories.skill_repository import SkillRepository
 from app.schemas.skill import SkillCreate, SkillUpdate
+
+
+def preview_document(text: str) -> SkillCreate:
+    """Parse text only. File paths and scripts in the document are never opened."""
+    lines = text.lstrip("\ufeff").splitlines()
+    try:
+        if not lines or lines[0].strip() != "---":
+            raise ValueError
+        end = lines.index("---", 1)
+        header = "\n".join(lines[1:end])
+        if len(header) > 4000 or any(isinstance(event, yaml.events.AliasEvent)
+                                     for event in yaml.parse(header, Loader=yaml.SafeLoader)):
+            raise ValueError
+        fields = yaml.safe_load(header)
+        if not isinstance(fields, dict):
+            raise ValueError
+        keywords = fields.get("keywords", "")
+        if isinstance(keywords, list):
+            keywords = ",".join(keywords)
+        content = "\n".join(lines[end + 1:]).strip()
+        if not content:
+            raise ValueError
+        return SkillCreate(name=fields.get("name"), description=fields.get("description", ""),
+                           content=content, keywords=keywords)
+    except (ValueError, TypeError, yaml.YAMLError, RecursionError) as exc:
+        raise HTTPException(400, "请检查 SKILL.md 的 YAML 头部、name、触发词和正文，正文须为 1 至 20000 字。") from exc
 
 
 class SkillService:
@@ -45,6 +72,7 @@ class SkillService:
                 name=payload.name,
                 description=payload.description,
                 content=payload.content,
+                keywords=payload.keywords,
                 enabled=payload.enabled,
             )
         )

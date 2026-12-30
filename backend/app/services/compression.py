@@ -8,12 +8,16 @@ LIMIT = 40
 MAX_CHARS = 16000
 
 
-async def context(db, cid):
+async def latest_checkpoint(db, cid):
     # The checkpoint can fall just outside the input window between two turns.
-    checkpoint = await db.scalar(select(Message).where(
+    return await db.scalar(select(Message).where(
         Message.conversation_id == cid,
         Message.extra["conversation_summary"].as_string().is_not(None)
     ).order_by(Message.id.desc()).limit(1))
+
+
+async def context(db, cid):
+    checkpoint = await latest_checkpoint(db, cid)
     previous = checkpoint.extra["conversation_summary"] if checkpoint else ""
     recent = list(await db.scalars(select(Message).where(
         Message.conversation_id == cid, Message.id > (checkpoint.id if checkpoint else 0)
